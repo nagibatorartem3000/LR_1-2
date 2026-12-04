@@ -3,10 +3,11 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy import text
 
 from .database import Base, engine, SessionLocal
 from .routers import (houses, meetings, employees, tasks, payments,
-                      dashboard, core, import_xlsx, backup_router)
+                      dashboard, core, import_xlsx, backup_router, works)
 from .services.seed import seed
 from .services.backup import auto_backup
 
@@ -22,17 +23,28 @@ app.include_router(tasks.router)
 app.include_router(payments.router)
 app.include_router(dashboard.router)
 app.include_router(core.router)
+app.include_router(works.router)
 app.include_router(import_xlsx.router)
 app.include_router(backup_router.router)
+
+# Мягкие миграции: новые колонки для уже существующих баз
+MIGRATIONS = [
+    "ALTER TABLE meetings ADD COLUMN gzhi_date DATE",
+    "ALTER TABLE meeting_types ADD COLUMN default_price_kopecks INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE task_rewards ADD COLUMN paid BOOLEAN NOT NULL DEFAULT 0",
+]
 
 
 @app.on_event("startup")
 def on_startup():
-    # Миграции: создаем таблицы; новые колонки добавляются мягко (SQLite)
     Base.metadata.create_all(engine)
-    from sqlalchemy import text
     with engine.connect() as conn:
-        pass
+        for sql in MIGRATIONS:
+            try:
+                conn.execute(text(sql))
+                conn.commit()
+            except Exception:
+                pass  # колонка уже есть
     db = SessionLocal()
     try:
         seed(db)
@@ -43,13 +55,11 @@ def on_startup():
 
 @app.exception_handler(Exception)
 async def unhandled_error(request: Request, exc: Exception):
-    # Пользователю не показываем технические трассировки
     return JSONResponse(status_code=500,
                         content={"detail": "Внутренняя ошибка сервера. Действие не выполнено, "
                                            "данные не пострадали. Подробности — в консоли сервера."})
 
 
-# Раздача собранного фронтенда, если он есть
 FRONTEND_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                              "frontend", "dist")
 if os.path.isdir(FRONTEND_DIST):

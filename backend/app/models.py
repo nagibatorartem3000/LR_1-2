@@ -20,21 +20,23 @@ class ManagementCompany(Base):
 class House(Base):
     __tablename__ = "houses"
     id = Column(Integer, primary_key=True)
-    external_id = Column(String(64))  # устойчивый ID из реестра (для импорта)
+    external_id = Column(String(64))
     address = Column(String(500), nullable=False)
     company_id = Column(Integer, ForeignKey("management_companies.id"), nullable=True)
-    area = Column(Float)              # общая площадь, м2
-    apartments = Column(Integer)      # количество квартир
-    entrances = Column(Integer)       # подъезды
-    floors = Column(Integer)          # этажи
+    area = Column(Float)
+    apartments = Column(Integer)
+    entrances = Column(Integer)
+    floors = Column(Integer)
     contact_person = Column(String(255))
     phone = Column(String(64))
     comment = Column(Text)
-    status = Column(String(32), nullable=False, default="potential")  # potential|active|archived
+    status = Column(String(32), nullable=False, default="potential")
     created_at = Column(DateTime, default=datetime.utcnow)
     company = relationship("ManagementCompany", back_populates="houses")
     meetings = relationship("Meeting", back_populates="house")
     tasks = relationship("Task", back_populates="house")
+    registry = relationship("ApartmentRegistry", back_populates="house",
+                            cascade="all, delete-orphan")
 
     __table_args__ = (
         Index("ix_houses_address", address),
@@ -42,10 +44,36 @@ class House(Base):
     )
 
 
+class ApartmentRegistry(Base):
+    """Реестр квартир дома: квартира, площадь, вид собственности, номер свидетельства."""
+    __tablename__ = "apartment_registry"
+    id = Column(Integer, primary_key=True)
+    house_id = Column(Integer, ForeignKey("houses.id"), nullable=False)
+    apartment = Column(String(64), nullable=False)
+    area = Column(Float)
+    ownership_type = Column(String(128))   # вид собственности
+    owner_number = Column(String(128))     # номер свидетельства о собственности
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    house = relationship("House", back_populates="registry")
+
+    __table_args__ = (Index("ix_registry_house", house_id),)
+
+
+class WorkType(Base):
+    """Вид работы с процентом вознаграждения от стоимости собрания."""
+    __tablename__ = "work_types"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(255), nullable=False)
+    percent = Column(Float, nullable=False, default=0)  # % от стоимости собрания
+    comment = Column(Text)
+
+
 class MeetingType(Base):
     __tablename__ = "meeting_types"
     id = Column(Integer, primary_key=True)
     name = Column(String(255), unique=True, nullable=False)
+    default_price_kopecks = Column(Integer, nullable=False, default=0)  # типовая стоимость
 
 
 class Employee(Base):
@@ -62,7 +90,6 @@ class Employee(Base):
 
 
 class User(Base):
-    """Пользователи приложения отделены от сотрудников (задел на многопользовательский режим)."""
     __tablename__ = "users"
     id = Column(Integer, primary_key=True)
     username = Column(String(64), unique=True, nullable=False)
@@ -79,15 +106,15 @@ class Meeting(Base):
     house_id = Column(Integer, ForeignKey("houses.id"), nullable=False)
     type_id = Column(Integer, ForeignKey("meeting_types.id"), nullable=True)
     meeting_date = Column(Date, nullable=False)
-    meeting_time = Column(String(8))  # "18:30"
+    meeting_time = Column(String(8))
+    gzhi_date = Column(Date)  # дата сдачи в ГЖИ
     company_id = Column(Integer, ForeignKey("management_companies.id"), nullable=True)
-    cost_kopecks = Column(Integer, nullable=False, default=0)      # стоимость собрания
-    accrued_kopecks = Column(Integer, nullable=False, default=0)   # начислено
+    cost_kopecks = Column(Integer, nullable=False, default=0)
+    accrued_kopecks = Column(Integer, nullable=False, default=0)
     comment = Column(Text)
     responsible_id = Column(Integer, ForeignKey("employees.id"), nullable=True)
     status = Column(String(32), nullable=False, default="scheduled")
-    # scheduled|preparation|in_work|done|completed|canceled
-    result = Column(String(16))     # success|failure|null
+    result = Column(String(16))
     result_note = Column(Text)
     archived = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -101,7 +128,8 @@ class Meeting(Base):
     payments = relationship("Payment", back_populates="meeting",
                             cascade="all, delete-orphan")
 
-    __table_args__ = (Index("ix_meetings_date", meeting_date),)
+    __table_args__ = (Index("ix_meetings_date", meeting_date),
+                      Index("ix_meetings_gzhi", gzhi_date))
 
 
 class MeetingEmployee(Base):
@@ -128,9 +156,7 @@ class Task(Base):
     due_date = Column(Date)
     completed_at = Column(DateTime)
     status = Column(String(32), nullable=False, default="not_started")
-    # not_started|in_work|waiting|completed|canceled
     priority = Column(String(16), nullable=False, default="normal")
-    # low|normal|high|urgent
     reward_kopecks = Column(Integer, nullable=False, default=0)
     comment = Column(Text)
     created_by = Column(String(255))
@@ -149,6 +175,7 @@ class TaskReward(Base):
     task_id = Column(Integer, ForeignKey("tasks.id"), nullable=False)
     employee_id = Column(Integer, ForeignKey("employees.id"), nullable=False)
     amount_kopecks = Column(Integer, nullable=False, default=0)
+    paid = Column(Boolean, nullable=False, default=False)  # выплачено сотруднику
     awarded_at = Column(DateTime, default=datetime.utcnow)
 
     task = relationship("Task", back_populates="rewards")
@@ -170,9 +197,9 @@ class Payment(Base):
 class ActivityLog(Base):
     __tablename__ = "activity_logs"
     id = Column(Integer, primary_key=True)
-    entity_type = Column(String(32), nullable=False)  # house|meeting|task|payment|employee|company|settings
+    entity_type = Column(String(32), nullable=False)
     entity_id = Column(Integer)
-    action = Column(String(64), nullable=False)       # create|update|delete|status|payment|result|import
+    action = Column(String(64), nullable=False)
     description = Column(Text, nullable=False)
     user_name = Column(String(255))
     created_at = Column(DateTime, default=datetime.utcnow)
