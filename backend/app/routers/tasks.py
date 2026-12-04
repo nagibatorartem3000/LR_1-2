@@ -27,7 +27,8 @@ def task_dict(t: Task):
 
 
 @router.get("")
-def list_tasks(q: str = "", house_id: int = 0, meeting_id: int = 0, assignee_id: int = 0,
+def list_tasks(q: str = "", house_id: int | None = None, meeting_id: int | None = None,
+               assignee_id: int | None = None,
                status: str = "", priority: str = "", page: int = 1, per_page: int = 100,
                db: Session = Depends(get_db)):
     query = db.query(Task)
