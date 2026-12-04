@@ -2,11 +2,14 @@ import React, { useState } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 
 const NAV = [
-  { to: '/', icon: '🏠', label: 'Главная' },
+  { to: '/', icon: '📅', label: 'Главная' },
+  { to: '/analytics', icon: '📊', label: 'Аналитика' },
   { to: '/houses', icon: '🏢', label: 'Дома' },
   { to: '/meetings', icon: '📋', label: 'Собрания' },
   { to: '/tasks', icon: '✅', label: 'Задачи' },
   { to: '/employees', icon: '👥', label: 'Сотрудники' },
+  { to: '/companies', icon: '🏦', label: 'УК' },
+  { to: '/works', icon: '🔧', label: 'Виды работ' },
   { to: '/settings', icon: '⚙️', label: 'Настройки' }
 ];
 
@@ -19,8 +22,7 @@ export default function Layout(props: { children: any }) {
   function search(e: React.FormEvent) {
     e.preventDefault();
     if (!q.trim()) return;
-    if (loc.pathname.startsWith('/houses')) nav('/houses?q=' + encodeURIComponent(q));
-    else nav('/houses?q=' + encodeURIComponent(q));
+    nav('/houses?q=' + encodeURIComponent(q));
   }
 
   return (
@@ -34,7 +36,7 @@ export default function Layout(props: { children: any }) {
             <div className="text-[10px] text-slate-400">Управление. Аналитика. Результат.</div>
           </div>
         </div>
-        <nav className="flex-1 px-3 space-y-1">
+        <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
           {NAV.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.to === '/'}
               onClick={() => setOpen(false)}
