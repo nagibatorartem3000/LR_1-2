@@ -1,0 +1,9 @@
+backend/venv/
+frontend/node_modules/
+frontend/dist/
+database/*.db
+backups/*.db
+uploads/
+__pycache__/
+*.pyc
+.DS_Store
