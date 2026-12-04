@@ -1,7 +1,6 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from sqlalchemy import func
 from ..database import get_db
 from ..models import (Meeting, House, Task, Employee, Payment, TaskReward,
                       ActivityLog, ManagementCompany, MeetingEmployee)
@@ -23,8 +22,82 @@ def period_bounds(period: str, d_from: str = "", d_to: str = ""):
     return None, None
 
 
-def month_key(d):
-    return d.strftime("%Y-%m")
+def next_business_day(d: date) -> date:
+    while d.weekday() >= 5:
+        d += timedelta(days=1)
+    return d
+
+
+def add_business_days(d: date, n: int) -> date:
+    cur = d
+    while n > 0:
+        cur += timedelta(days=1)
+        if cur.weekday() < 5:
+            n -= 1
+    return cur
+
+
+@router.get("/calendar")
+def calendar(month: str = "", db: Session = Depends(get_db)):
+    """Календарь: собрания (красный), сдача в ГЖИ (синий),
+    'можно звонить' — через 10 рабочих дней включая дату сдачи (зелёный)."""
+    today = date.today()
+    if month and len(month) == 7:
+        y, m = int(month[:4]), int(month[5:7])
+    else:
+        y, m = today.year, today.month
+    first = date(y, m, 1)
+    nxt = date(y + (1 if m == 12 else 0), 1 if m == 12 else m + 1, 1)
+    last = nxt - timedelta(days=1)
+    window_from = first - timedelta(days=7)
+    window_to = last + timedelta(days=7)
+
+    events = {}
+    def add(d, kind, label, ref):
+        if not d:
+            return
+        k = d.isoformat()
+        events.setdefault(k, {"meeting": [], "gzhi": [], "call": []})[kind].append(
+            {"label": label, "ref": ref})
+
+    ms = (db.query(Meeting).filter(Meeting.archived == False,
+                                   Meeting.meeting_date >= window_from,
+                                   Meeting.meeting_date <= window_to).all())
+    gzhi_meetings = (db.query(Meeting).filter(Meeting.archived == False,
+                                              Meeting.gzhi_date != None,
+                                              Meeting.gzhi_date >= window_from,
+                                              Meeting.gzhi_date <= window_to).all())
+
+    for m in ms:
+        label = (m.house.address if m.house else "") + (": " + m.title if m.title else "")
+        add(m.meeting_date, "meeting", label, m.id)
+    seen_call = set()
+    for m in gzhi_meetings:
+        label = "Сдача в ГЖИ: " + (m.house.address if m.house else "собрание №" + str(m.id))
+        add(m.gzhi_date, "gzhi", label, m.id)
+        # 10 рабочих дней, включая дату сдачи: сдаем -> 1-й рабочий день, ещё 9 рабочих
+        call = add_business_days(next_business_day(m.gzhi_date), 9)
+        if call not in seen_call:
+            seen_call.add(call)
+            add(call, "call", "Можно звонить (10 р.д. после ГЖИ)", m.id)
+
+    upcoming = (db.query(Meeting).filter(Meeting.archived == False,
+                                         Meeting.status.in_(["scheduled", "preparation"]),
+                                         Meeting.meeting_date >= today - timedelta(days=1))
+                .order_by(Meeting.meeting_date.asc()).limit(8).all())
+    in_work = (db.query(Meeting).filter(Meeting.archived == False,
+                                        Meeting.status == "in_work")
+               .order_by(Meeting.meeting_date.asc()).limit(8).all())
+
+    def msum(m):
+        return {"id": m.id, "date": m.meeting_date.isoformat() if m.meeting_date else None,
+                "gzhi_date": m.gzhi_date.isoformat() if m.gzhi_date else None,
+                "house": m.house.address if m.house else "", "title": m.title,
+                "status": m.status, "cost": m.cost_kopecks / 100}
+
+    return {"month": first.isoformat()[:7], "events": events,
+            "upcoming": [msum(m) for m in upcoming],
+            "in_work": [msum(m) for m in in_work]}
 
 
 @router.get("")
@@ -58,7 +131,6 @@ def dashboard(period: str = "all", date_from: str = "", date_to: str = "",
     year_meetings = [m for m in meetings if m.meeting_date and m.meeting_date.year == today.year]
     year_received = sum(p.amount_kopecks for m in year_meetings for p in m.payments)
 
-    # вознаграждения по задачам, завершённым в периоде
     rq = db.query(TaskReward)
     if pf:
         rq = rq.filter(TaskReward.awarded_at >= pf)
@@ -72,7 +144,6 @@ def dashboard(period: str = "all", date_from: str = "", date_to: str = "",
                                                Meeting.status.in_(["scheduled", "preparation", "in_work"])).count()
     tasks_open = db.query(Task).filter(Task.status.in_(["not_started", "in_work", "waiting"])).count()
 
-    # --- графики ---
     months = {}
     for m in meetings:
         if not m.meeting_date:
