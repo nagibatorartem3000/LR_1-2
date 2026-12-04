@@ -1,13 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
 from ..database import get_db
-from ..models import (ManagementCompany, MeetingType, AppSettings, ActivityLog, User, House, Meeting, Payment)
+from ..models import (ManagementCompany, MeetingType, AppSettings, ActivityLog, User,
+                      House, Meeting, Payment, TaskReward, Task)
 from ..utils import log_activity, get_settings
 
 router = APIRouter(prefix="/api", tags=["core"])
 
 
-# ---------- Управляющие компании ----------
+# ---------- Управляющие компании (заказчики) ----------
 @router.get("/companies")
 def list_companies(q: str = "", db: Session = Depends(get_db)):
     query = db.query(ManagementCompany)
@@ -15,17 +16,46 @@ def list_companies(q: str = "", db: Session = Depends(get_db)):
         query = query.filter(ManagementCompany.name.ilike("%" + q + "%"))
     items = []
     for c in query.order_by(ManagementCompany.name).all():
-        houses = db.query(House).filter(House.company_id == c.id).count()
-        meetings = db.query(Meeting).filter(Meeting.company_id == c.id).count()
-        accrued = sum(m.cost_kopecks for m in db.query(Meeting).filter(Meeting.company_id == c.id).all())
-        received = sum(p.amount_kopecks for m in db.query(Meeting).filter(Meeting.company_id == c.id).all()
-                       for p in m.payments)
+        meetings = db.query(Meeting).filter(Meeting.company_id == c.id).all()
+        accrued = sum(m.cost_kopecks for m in meetings)
+        received = sum(p.amount_kopecks for m in meetings for p in m.payments)
         items.append({"id": c.id, "name": c.name, "contact_person": c.contact_person,
                       "phone": c.phone, "email": c.email, "comment": c.comment,
-                      "houses_count": houses, "meetings_count": meetings,
+                      "houses_count": db.query(House).filter(House.company_id == c.id).count(),
+                      "meetings_count": len(meetings),
                       "accrued": accrued / 100, "received": received / 100,
                       "debt": (accrued - received) / 100})
     return {"items": items}
+
+
+@router.get("/companies/{company_id}")
+def company_detail(company_id: int, db: Session = Depends(get_db)):
+    c = db.query(ManagementCompany).get(company_id)
+    if not c:
+        raise HTTPException(404, "УК не найдена")
+    meetings = (db.query(Meeting).filter(Meeting.company_id == c.id)
+                .order_by(Meeting.meeting_date.asc()).all())
+    accrued = sum(m.cost_kopecks for m in meetings)
+    received = sum(p.amount_kopecks for m in meetings for p in m.payments)
+    return {
+        "company": {"id": c.id, "name": c.name, "contact_person": c.contact_person,
+                    "phone": c.phone, "email": c.email, "comment": c.comment},
+        "finance": {"accrued": accrued / 100, "received": received / 100,
+                    "debt": (accrued - received) / 100},
+        "meetings": [{"id": m.id, "date": m.meeting_date.isoformat() if m.meeting_date else None,
+                      "gzhi_date": m.gzhi_date.isoformat() if m.gzhi_date else None,
+                      "house": m.house.address if m.house else "", "status": m.status,
+                      "result": m.result, "cost": m.cost_kopecks / 100,
+                      "received": sum(p.amount_kopecks for p in m.payments) / 100,
+                      "debt": (m.cost_kopecks - sum(p.amount_kopecks for p in m.payments)) / 100}
+                     for m in meetings],
+        "unpaid": [{"id": m.id, "date": m.meeting_date.isoformat() if m.meeting_date else None,
+                    "house": m.house.address if m.house else "",
+                    "cost": m.cost_kopecks / 100,
+                    "debt": (m.cost_kopecks - sum(p.amount_kopecks for p in m.payments)) / 100}
+                   for m in meetings
+                   if m.cost_kopecks - sum(p.amount_kopecks for p in m.payments) > 0],
+    }
 
 
 @router.post("/companies")
@@ -71,10 +101,11 @@ def delete_company(company_id: int, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
-# ---------- Типы собраний ----------
+# ---------- Типы собраний (с типовой стоимостью) ----------
 @router.get("/meeting-types")
 def list_types(db: Session = Depends(get_db)):
-    return {"items": [{"id": t.id, "name": t.name}
+    return {"items": [{"id": t.id, "name": t.name,
+                       "default_price": t.default_price_kopecks / 100}
                       for t in db.query(MeetingType).order_by(MeetingType.name).all()]}
 
 
@@ -85,10 +116,25 @@ def create_type(payload: dict = Body(...), db: Session = Depends(get_db)):
         raise HTTPException(400, "Обязательное поле не заполнено: Название типа")
     if db.query(MeetingType).filter(MeetingType.name == name).first():
         raise HTTPException(400, "Такой тип уже существует")
-    t = MeetingType(name=name)
+    from ..utils import rub_to_kop
+    t = MeetingType(name=name, default_price_kopecks=rub_to_kop(payload.get("default_price")))
     db.add(t)
     db.commit()
     return {"id": t.id, "name": t.name}
+
+
+@router.put("/meeting-types/{type_id}")
+def update_type(type_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+    t = db.query(MeetingType).get(type_id)
+    if not t:
+        raise HTTPException(404, "Тип не найден")
+    if "name" in payload and payload["name"]:
+        t.name = payload["name"]
+    if "default_price" in payload:
+        from ..utils import rub_to_kop
+        t.default_price_kopecks = rub_to_kop(payload.get("default_price"))
+    db.commit()
+    return {"ok": True}
 
 
 @router.delete("/meeting-types/{type_id}")
@@ -145,7 +191,7 @@ def list_logs(entity_type: str = "", entity_id: int = 0, limit: int = 100,
                        "created": r.created_at.isoformat()} for r in rows]}
 
 
-# ---------- Пользователи (отделены от сотрудников) ----------
+# ---------- Пользователи ----------
 @router.get("/users")
 def list_users(db: Session = Depends(get_db)):
     return {"items": [{"id": u.id, "username": u.username, "full_name": u.full_name,
