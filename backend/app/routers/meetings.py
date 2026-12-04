@@ -14,6 +14,13 @@ VALID_STATUS = {"scheduled": "Запланировано", "preparation": "По�
 VALID_RESULT = {"success": "Успешное", "failure": "Неуспешное"}
 
 
+def _opt_int(v):
+    try:
+        return int(v) if v not in (None, "") else None
+    except (ValueError, TypeError):
+        return None
+
+
 def meeting_dict(m: Meeting):
     received = sum(p.amount_kopecks for p in m.payments)
     return {
@@ -62,12 +69,12 @@ def apply_filters(db: Session, q="", house_id=None, type_id=None, employee_id=No
 
 
 @router.get("")
-def list_meetings(q: str = "", house_id: int | None = None, type_id: int | None = None,
-                  employee_id: int | None = None,
+def list_meetings(q: str = "", house_id: str = "", type_id: str = "",
+                  employee_id: str = "",
                   status: str = "", result: str = "", date_from: str = "", date_to: str = "",
                   archived: str = "", page: int = 1, per_page: int = 20,
                   db: Session = Depends(get_db)):
-    query = apply_filters(db, q, house_id, type_id, employee_id,
+    query = apply_filters(db, q, _opt_int(house_id), _opt_int(type_id), _opt_int(employee_id),
                           status, result, date_from or None, date_to or None,
                           None if archived == "" else (archived == "true"))
     total = query.count()
