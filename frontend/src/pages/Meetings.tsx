@@ -8,7 +8,7 @@ export function MeetingForm(props: { initial?: any; onSaved: () => void }) {
   const [types, setTypes] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
   const [f, setF] = useState(props.initial || { title: '', house_id: '', type_id: '', date: '', time: '',
-    cost: '', comment: '', responsible_id: '', status: 'scheduled', employee_ids: [] as number[] });
+    gzhi_date: '', cost: '', comment: '', responsible_id: '', status: 'scheduled', employee_ids: [] as number[] });
   const [err, setErr] = useState('');
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
 
@@ -25,6 +25,13 @@ export function MeetingForm(props: { initial?: any; onSaved: () => void }) {
     setF({ ...f, employee_ids: ids });
   }
 
+  // Подстановка типовой стоимости вида собрания
+  function pickType(e: any) {
+    const tid = e.target.value;
+    const t = types.find((x: any) => String(x.id) === tid);
+    setF({ ...f, type_id: tid, cost: (t && t.default_price) ? String(t.default_price) : f.cost });
+  }
+
   async function save() {
     setErr('');
     try {
@@ -39,16 +46,16 @@ export function MeetingForm(props: { initial?: any; onSaved: () => void }) {
       <ErrorBanner message={err} />
       <div className="grid sm:grid-cols-2 gap-4">
         <Field label="Название собрания"><input className="input" value={f.title} onChange={set('title')} placeholder="Например: Смена УК" /></Field>
-        <Field label="Дом *">
+        <Field label="Дом (заказчик: УК дома) *">
           <select className="input" value={f.house_id} onChange={set('house_id')}>
             <option value="">— выберите дом —</option>
-            {houses.map((h: any) => <option key={h.id} value={h.id}>{h.address}</option>)}
+            {houses.map((h: any) => <option key={h.id} value={h.id}>{h.address}{h.company_name ? ' · ' + h.company_name : ''}</option>)}
           </select>
         </Field>
-        <Field label="Тип собрания">
-          <select className="input" value={f.type_id} onChange={set('type_id')}>
+        <Field label="Тип собрания (стоимость подставится автоматически)">
+          <select className="input" value={f.type_id} onChange={pickType}>
             <option value="">—</option>
-            {types.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            {types.map((t: any) => <option key={t.id} value={t.id}>{t.name}{t.default_price ? ' · ' + t.default_price + ' ₽' : ''}</option>)}
           </select>
         </Field>
         <Field label="Статус">
@@ -63,6 +70,7 @@ export function MeetingForm(props: { initial?: any; onSaved: () => void }) {
         </Field>
         <Field label="Дата проведения *"><input type="date" className="input" value={f.date} onChange={set('date')} /></Field>
         <Field label="Время"><input type="time" className="input" value={f.time || ''} onChange={set('time')} /></Field>
+        <Field label="Дата сдачи в ГЖИ (для календаря)"><input type="date" className="input" value={f.gzhi_date || ''} onChange={set('gzhi_date')} /></Field>
         <Field label="Стоимость, ₽"><input type="number" className="input" value={f.cost} onChange={set('cost')} /></Field>
         <Field label="Ответственный">
           <select className="input" value={f.responsible_id} onChange={set('responsible_id')}>
@@ -163,7 +171,8 @@ export default function Meetings() {
           <thead><tr>
             <th className="table-th">Дата</th><th className="table-th">Дом</th><th className="table-th">Тип</th>
             <th className="table-th">Стоимость</th><th className="table-th">Долг</th>
-            <th className="table-th">Ответственный</th><th className="table-th">Статус</th><th className="table-th">Результат</th>
+            <th className="table-th">ГЖИ</th><th className="table-th">Ответственный</th>
+            <th className="table-th">Статус</th><th className="table-th">Результат</th>
           </tr></thead>
           <tbody>
             {data && data.items.map((m: any) => (
@@ -173,6 +182,7 @@ export default function Meetings() {
                 <td className="table-td">{m.type_name || '—'}</td>
                 <td className="table-td">{fmtMoney(m.cost)}</td>
                 <td className={'table-td ' + (m.debt > 0 ? 'text-rose-600' : 'text-slate-400')}>{fmtMoney(m.debt)}</td>
+                <td className="table-td">{fmtDate(m.gzhi_date) || '—'}</td>
                 <td className="table-td">{m.responsible_name || '—'}</td>
                 <td className="table-td"><Badge kind="meeting" value={m.status} /></td>
                 <td className="table-td"><Badge kind="result" value={m.result} /></td>
