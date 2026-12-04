@@ -13,6 +13,14 @@ VALID_STATUS = {"not_started": "Не начата", "in_work": "В работе"
 VALID_PRIORITY = {"low": "Низкий", "normal": "Обычный", "high": "Высокий", "urgent": "Срочный"}
 
 
+def _opt_int(v: str):
+    """Пустая строка или мусор -> None, иначе число."""
+    try:
+        return int(v) if v not in (None, "") else None
+    except ValueError:
+        return None
+
+
 def task_dict(t: Task):
     return {"id": t.id, "title": t.title, "description": t.description,
             "house_id": t.house_id, "house_address": t.house.address if t.house else "",
@@ -27,20 +35,20 @@ def task_dict(t: Task):
 
 
 @router.get("")
-def list_tasks(q: str = "", house_id: int | None = None, meeting_id: int | None = None,
-               assignee_id: int | None = None,
+def list_tasks(q: str = "", house_id: str = "", meeting_id: str = "",
+               assignee_id: str = "",
                status: str = "", priority: str = "", page: int = 1, per_page: int = 100,
                db: Session = Depends(get_db)):
     query = db.query(Task)
     if q:
         like = "%" + q + "%"
         query = query.filter(or_(Task.title.ilike(like), Task.description.ilike(like)))
-    if house_id:
-        query = query.filter(Task.house_id == house_id)
-    if meeting_id:
-        query = query.filter(Task.meeting_id == meeting_id)
-    if assignee_id:
-        query = query.filter(Task.assignee_id == assignee_id)
+    if _opt_int(house_id):
+        query = query.filter(Task.house_id == _opt_int(house_id))
+    if _opt_int(meeting_id):
+        query = query.filter(Task.meeting_id == _opt_int(meeting_id))
+    if _opt_int(assignee_id):
+        query = query.filter(Task.assignee_id == _opt_int(assignee_id))
     if status:
         query = query.filter(Task.status == status)
     if priority:
