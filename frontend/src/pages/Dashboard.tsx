@@ -1,172 +1,124 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { api, fmtMoney, fmtDateTime } from '../api';
-import { Card, StatCard, ErrorBanner, Empty } from '../ui';
-import {
-  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend,
-  PieChart, Pie, Cell, LineChart, Line
-} from 'recharts';
+import { api, fmtMoney, fmtDate } from '../api';
+import { Card, Badge, Empty, ErrorBanner } from '../ui';
 
-const PERIODS = [
-  { value: 'all', label: 'За всё время' },
-  { value: 'year', label: 'Текущий год' },
-  { value: 'month', label: 'Текущий месяц' }
-];
-
-const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#14b8a6'];
+const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 
 export default function Dashboard() {
+  const today = new Date();
+  const [ym, setYm] = useState(today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0'));
   const [data, setData] = useState<any>(null);
-  const [period, setPeriod] = useState('all');
   const [err, setErr] = useState('');
 
-  useEffect(() => {
+  const load = useCallback(() => {
     setErr('');
-    api.get('/dashboard?period=' + period).then(setData).catch((e) => setErr(e.message));
-  }, [period]);
+    api.get('/dashboard/calendar?month=' + ym).then(setData).catch((e) => setErr(e.message));
+  }, [ym]);
+  useEffect(load, [load]);
 
-  if (err) return <ErrorBanner message={err} />;
-  if (!data) return <div className="text-slate-400 text-sm">Загрузка…</div>;
+  function shift(delta: number) {
+    const [y, m] = ym.split('-').map(Number);
+    const d = new Date(y, m - 1 + delta, 1);
+    setYm(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'));
+  }
 
-  const s = data.stats;
-  const m = data.charts.meetings_by_month.map((x: any) => ({
-    name: x.month.slice(5) + '.' + x.month.slice(2, 4),
-    Всего: x.total, Успешных: x.success, Заработок: x.received
-  }));
+  // сетка месяца
+  const [y, m] = ym.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const startOffset = (first.getDay() + 6) % 7; // неделя с понедельника
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const cells: (string | null)[] = [];
+  for (let i = 0; i < startOffset; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(ym + '-' + String(d).padStart(2, '0'));
+
+  const ev = (data && data.events) || {};
+  const kindColors: any = { meeting: 'bg-rose-100 border-rose-300 text-rose-700',
+                            gzhi: 'bg-blue-100 border-blue-300 text-blue-700',
+                            call: 'bg-emerald-100 border-emerald-300 text-emerald-700' };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Главная панель</h1>
-          <p className="text-sm text-slate-400">Общая статистика и ключевые показатели вашей работы</p>
+          <h1 className="text-2xl font-semibold">Главная</h1>
+          <p className="text-sm text-slate-400">Календарь работы: собрания, сдача в ГЖИ, дни звонка</p>
         </div>
-        <div className="flex gap-2">
-          {PERIODS.map((p) => (
-            <button key={p.value} onClick={() => setPeriod(p.value)}
-              className={(period === p.value ? 'btn' : 'btn-secondary')}>
-              {p.label}
-            </button>
-          ))}
+        <div className="flex items-center gap-2">
+          <button className="btn-secondary" onClick={() => shift(-1)}>←</button>
+          <div className="font-medium w-40 text-center">{MONTHS[m - 1]} {y}</div>
+          <button className="btn-secondary" onClick={() => shift(1)}>→</button>
+          <button className="btn-secondary" onClick={() => setYm(today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0'))}>Сегодня</button>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
-        <StatCard icon="📋" label="Всего собраний" value={String(s.meetings_total)} tone="blue" />
-        <StatCard icon="✅" label="Успешных собраний" value={String(s.meetings_success)} tone="green" />
-        <StatCard icon="❌" label="Неуспешных собраний" value={String(s.meetings_failure)} tone="red" />
-        <StatCard icon="📈" label="Конверсия" value={s.conversion + '%'} tone="violet" />
-        <StatCard icon="🏢" label="Всего домов" value={String(s.houses_total)} tone="teal" />
-        <StatCard icon="🏢" label="Домов в работе" value={String(s.houses_active)} tone="green" />
-        <StatCard icon="⏳" label="Активных собраний" value={String(s.meetings_active)} tone="amber" />
-        <StatCard icon="🗂" label="Незавершённых задач" value={String(s.tasks_open)} tone="red" />
-        <StatCard icon="💵" label="Начислено" value={fmtMoney(s.accrued)} tone="blue" />
-        <StatCard icon="💰" label="Получено" value={fmtMoney(s.received)} tone="green" />
-        <StatCard icon="⭕" label="Задолженность" value={fmtMoney(s.debt)} tone="red" />
-        <StatCard icon="🎁" label="Вознаграждения сотрудникам" value={fmtMoney(s.rewards)} tone="amber" />
-        <StatCard icon="📅" label="Заработок за месяц" value={fmtMoney(s.month_earnings)} tone="green" />
-        <StatCard icon="🗓" label="Заработок за год" value={fmtMoney(s.year_earnings)} tone="blue" />
-        <StatCard icon="📊" label="Чистый результат" value={fmtMoney(s.net)} tone="violet" />
-        <StatCard icon="🧾" label="Налоговая ставка" value={s.tax_rate + '%'} tone="teal" />
+      <ErrorBanner message={err} />
+
+      <div className="flex gap-4 text-xs text-slate-500 flex-wrap">
+        <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-rose-300" /> Собрание</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-blue-300" /> Сдача в ГЖИ</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-emerald-300" /> Можно звонить (10 рабочих дней после сдачи)</span>
       </div>
+
+      <Card className="!p-0 overflow-x-auto">
+        <div className="grid grid-cols-7 min-w-[760px] border-b border-slate-100">
+          {['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map((d) => (
+            <div key={d} className="px-3 py-2 text-xs font-semibold text-slate-400 text-center">{d}</div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 min-w-[760px]">
+          {cells.map((iso, i) => {
+            const dayEvents = iso ? ev[iso] : null;
+            const isToday = iso === (today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0'));
+            return (
+              <div key={i} className={'min-h-[92px] border-b border-r border-slate-100 p-1.5 ' + (iso ? '' : 'bg-slate-50/50')}>
+                {iso && (
+                  <div className={'text-xs mb-1 ' + (isToday ? 'font-bold text-blue-600' : 'text-slate-400')}>{Number(iso.slice(8))}</div>
+                )}
+                {dayEvents && ['meeting', 'gzhi', 'call'].map((k) =>
+                  dayEvents[k].map((e: any, j: number) => (
+                    <div key={k + j} className={'text-[10px] leading-tight rounded border px-1 py-0.5 mb-0.5 truncate ' + kindColors[k]}
+                      title={e.label}>
+                      {k === 'call' ? '📞 ' : ''}{e.label}
+                    </div>
+                  ))
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </Card>
 
       <div className="grid lg:grid-cols-2 gap-4">
         <Card>
-          <h3 className="font-semibold mb-4">Динамика собраний по месяцам</h3>
-          {m.length ? (
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={m}>
-                <XAxis dataKey="name" fontSize={11} />
-                <YAxis fontSize={11} allowDecimals={false} />
-                <Tooltip />
-                <Legend />
-                <Bar dataKey="Всего" fill="#3b82f6" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="Успешных" fill="#10b981" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          ) : <Empty text="Нет данных за выбранный период" />}
-        </Card>
-
-        <Card>
-          <h3 className="font-semibold mb-4">Динамика заработка по месяцам</h3>
-          {m.length ? (
-            <ResponsiveContainer width="100%" height={260}>
-              <LineChart data={m}>
-                <XAxis dataKey="name" fontSize={11} />
-                <YAxis fontSize={11} />
-                <Tooltip formatter={(v: any) => fmtMoney(v)} />
-                <Line type="monotone" dataKey="Заработок" stroke="#10b981" strokeWidth={2} dot />
-              </LineChart>
-            </ResponsiveContainer>
-          ) : <Empty text="Нет данных" />}
-        </Card>
-
-        <Card>
-          <h3 className="font-semibold mb-4">Результаты собраний</h3>
-          {s.meetings_success + s.meetings_failure > 0 ? (
-            <ResponsiveContainer width="100%" height={260}>
-              <PieChart>
-                <Pie data={[{ name: 'Успешные', value: s.meetings_success },
-                            { name: 'Неуспешные', value: s.meetings_failure }]}
-                     dataKey="value" innerRadius={60} outerRadius={100} label>
-                  {[0, 1].map((i) => <Cell key={i} fill={i === 0 ? '#10b981' : '#ef4444'} />)}
-                </Pie>
-                <Tooltip />
-                <Legend />
-              </PieChart>
-            </ResponsiveContainer>
-          ) : <Empty text="Нет завершённых собраний" />}
-        </Card>
-
-        <Card>
-          <h3 className="font-semibold mb-4">Типы собраний</h3>
-          {data.charts.meeting_types.length ? (
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={data.charts.meeting_types} layout="vertical">
-                <XAxis type="number" allowDecimals={false} fontSize={11} />
-                <YAxis type="category" dataKey="name" width={150} fontSize={11} />
-                <Tooltip />
-                <Bar dataKey="count" name="Собраний" fill="#3b82f6" radius={[0, 6, 6, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          ) : <Empty text="Нет данных" />}
-        </Card>
-
-        <Card>
-          <h3 className="font-semibold mb-4">Результаты работы сотрудников</h3>
-          {data.charts.employees.length ? (
-            <table className="w-full">
-              <thead><tr><th className="table-th">Сотрудник</th><th className="table-th">Собраний</th>
-                <th className="table-th">Успешных</th></tr></thead>
-              <tbody>
-                {data.charts.employees.map((e: any) => (
-                  <tr key={e.id}>
-                    <td className="table-td"><Link className="text-blue-600 hover:underline"
-                      to={'/employees/' + e.id}>{e.name}</Link></td>
-                    <td className="table-td">{e.meetings}</td>
-                    <td className="table-td">{e.success}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : <Empty text="Нет данных" />}
-        </Card>
-
-        <Card>
-          <h3 className="font-semibold mb-4">Последние события</h3>
-          {data.recent.length ? (
-            <ul className="space-y-3">
-              {data.recent.map((r: any) => (
-                <li key={r.id} className="flex gap-3 text-sm">
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 shrink-0" />
-                  <div>
-                    <div className="text-slate-700">{r.description}</div>
-                    <div className="text-xs text-slate-400">{fmtDateTime(r.created)}</div>
-                  </div>
+          <h3 className="font-semibold mb-3">Будущие собрания</h3>
+          {data && data.upcoming.length ? (
+            <ul className="space-y-2">
+              {data.upcoming.map((mt: any) => (
+                <li key={mt.id} className="flex items-center justify-between gap-2 text-sm border-t border-slate-100 pt-2">
+                  <Link to={'/meetings/' + mt.id} className="text-blue-600 hover:underline truncate">
+                    {fmtDate(mt.date)} · {mt.house}
+                  </Link>
+                  <Badge kind="meeting" value={mt.status} />
                 </li>
               ))}
             </ul>
-          ) : <Empty text="Событий пока нет" />}
+          ) : <Empty text="Запланированных собраний нет" />}
+        </Card>
+        <Card>
+          <h3 className="font-semibold mb-3">Собрания в работе</h3>
+          {data && data.in_work.length ? (
+            <ul className="space-y-2">
+              {data.in_work.map((mt: any) => (
+                <li key={mt.id} className="flex items-center justify-between gap-2 text-sm border-t border-slate-100 pt-2">
+                  <Link to={'/meetings/' + mt.id} className="text-blue-600 hover:underline truncate">
+                    {fmtDate(mt.date)} · {mt.house}
+                  </Link>
+                  <span className="text-xs text-slate-400">{fmtMoney(mt.cost)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <Empty text="Собраний в работе нет" />}
         </Card>
       </div>
     </div>
