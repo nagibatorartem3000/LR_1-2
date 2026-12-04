@@ -155,10 +155,10 @@ export default function MeetingDetail() {
       </Modal>
 
       <Modal open={pay.open} title="Добавить платёж" onClose={() => setPay({ ...pay, open: false })}>
-        <Field label="Сумма, ₽ (остаток долга: " + "→"><input className="input" type="number" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></Field>
-        <p className="text-xs text-slate-400 mb-3">Остаток задолженности: {fmtMoney(m.debt)}</p>
-        <Field label="Дата платежа"><input className="input" type="date" value={pay.paid_at} onChange={(e) => setPay({ ...pay, paid_at: e.target.value })} /></Field>
-        <Field label="Комментарий"><input className="input" value={pay.comment} onChange={(e) => setPay({ ...pay, comment: e.target.value })} /></Field>
+        <p className="text-xs text-slate-400 mb-2">Остаток задолженности: {fmtMoney(m.debt)}</p>
+        <Field label="Сумма, ₽"><input className="input" type="number" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></Field>
+        <div className="mt-3"><Field label="Дата платежа"><input className="input" type="date" value={pay.paid_at} onChange={(e) => setPay({ ...pay, paid_at: e.target.value })} /></Field></div>
+        <div className="mt-3"><Field label="Комментарий"><input className="input" value={pay.comment} onChange={(e) => setPay({ ...pay, comment: e.target.value })} /></Field></div>
         <div className="mt-4 flex justify-end"><button className="btn" onClick={savePayment}>Сохранить платёж</button></div>
       </Modal>
 
