@@ -1,0 +1,164 @@
+from fastapi import APIRouter, Depends, HTTPException, Body
+from sqlalchemy.orm import Session
+from sqlalchemy import or_, func
+from ..database import get_db
+from ..models import House, ManagementCompany, Meeting, Task, ActivityLog, MeetingEmployee, Payment
+from ..utils import log_activity, require, parse_date
+
+router = APIRouter(prefix="/api/houses", tags=["houses"])
+
+HOUSE_FIELDS = ["external_id", "address", "area", "apartments", "entrances", "floors",
+                "contact_person", "phone", "comment", "status"]
+
+VALID_STATUS = {"potential": "Потенциальный", "active": "В работе", "archived": "Архивный"}
+
+
+def company_from_payload(db: Session, payload: dict):
+    """Создаёт или находит УК по имени; возвращает id или None."""
+    name = (payload.get("company_name") or "").strip()
+    if name:
+        c = db.query(ManagementCompany).filter(ManagementCompany.name == name).first()
+        if not c:
+            c = ManagementCompany(name=name)
+            db.add(c)
+            db.flush()
+        return c.id
+    return payload.get("company_id") or None
+
+
+def house_dict(h: House):
+    return {
+        "id": h.id, "external_id": h.external_id, "address": h.address,
+        "company_id": h.company_id,
+        "company_name": h.company.name if h.company else "",
+        "area": h.area, "apartments": h.apartments, "entrances": h.entrances,
+        "floors": h.floors, "contact_person": h.contact_person, "phone": h.phone,
+        "comment": h.comment, "status": h.status,
+        "created_at": h.created_at.isoformat() if h.created_at else None,
+    }
+
+
+@router.get("")
+def list_houses(q: str = "", status: str = "", page: int = 1, per_page: int = 20,
+                db: Session = Depends(get_db)):
+    query = db.query(House)
+    if q:
+        like = "%" + q + "%"
+        query = query.filter(or_(House.address.ilike(like), House.contact_person.ilike(like)))
+    if status:
+        query = query.filter(House.status == status)
+    total = query.count()
+    rows = (query.order_by(House.address).offset((page - 1) * per_page).limit(per_page).all())
+    items = []
+    for h in rows:
+        d = house_dict(h)
+        d["meetings_count"] = db.query(Meeting).filter(Meeting.house_id == h.id).count()
+        items.append(d)
+    return {"total": total, "page": page, "per_page": per_page, "items": items}
+
+
+@router.post("")
+def create_house(payload: dict = Body(...), db: Session = Depends(get_db)):
+    address = str(require(payload, "address", "Адрес")).strip()
+    dup = db.query(House).filter(House.address == address).first()
+    if dup:
+        raise HTTPException(400, "Дом с таким адресом уже существует (ID " + str(dup.id) + ")")
+    h = House(address=address,
+              company_id=company_from_payload(db, payload),
+              status=payload.get("status") or "potential")
+    for f in HOUSE_FIELDS:
+        if f in payload and payload[f] not in (None, ""):
+            setattr(h, f, payload[f])
+    db.add(h)
+    db.flush()
+    log_activity(db, "house", h.id, "create", "Добавлен дом: " + address,
+                 payload.get("_user"))
+    db.commit()
+    db.refresh(h)
+    return house_dict(h)
+
+
+@router.get("/{house_id}")
+def house_detail(house_id: int, db: Session = Depends(get_db)):
+    h = db.query(House).get(house_id)
+    if not h:
+        raise HTTPException(404, "Дом не найден")
+    meetings = db.query(Meeting).filter(Meeting.house_id == h.id).order_by(Meeting.meeting_date.desc()).all()
+    tasks = db.query(Task).filter(Task.house_id == h.id).order_by(Task.created_at.desc()).all()
+    logs = (db.query(ActivityLog).filter(ActivityLog.entity_type == "house",
+                                         ActivityLog.entity_id == h.id)
+            .order_by(ActivityLog.created_at.desc()).limit(50).all())
+    accrued = sum(m.cost_kopecks for m in meetings)
+    received = sum(p.amount_kopecks for m in meetings for p in m.payments)
+    emp_ids = {l.employee_id for l in db.query(MeetingEmployee).join(Meeting).filter(Meeting.house_id == h.id).all()}
+    return {
+        "house": house_dict(h),
+        "meetings": [{"id": m.id, "title": m.title, "date": m.meeting_date.isoformat(),
+                      "status": m.status, "result": m.result,
+                      "cost": m.cost_kopecks / 100} for m in meetings],
+        "tasks": [{"id": t.id, "title": t.title, "status": t.status,
+                   "priority": t.priority, "due_date": t.due_date.isoformat() if t.due_date else None,
+                   "reward": t.reward_kopecks / 100} for t in tasks],
+        "finance": {"accrued": accrued / 100, "received": received / 100,
+                    "debt": (accrued - received) / 100},
+        "employees_count": len(emp_ids),
+        "logs": [{"id": l.id, "action": l.action, "description": l.description,
+                  "user": l.user_name, "created": l.created_at.isoformat()} for l in logs],
+    }
+
+
+@router.put("/{house_id}")
+def update_house(house_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+    h = db.query(House).get(house_id)
+    if not h:
+        raise HTTPException(404, "Дом не найден")
+    changes = []
+    if "address" in payload and payload["address"] and payload["address"] != h.address:
+        changes.append("адрес: " + h.address + " -> " + payload["address"])
+        h.address = payload["address"]
+    if "company_name" in payload:
+        new_cid = company_from_payload(db, payload)
+        if new_cid != h.company_id:
+            changes.append("УК изменена")
+            h.company_id = new_cid
+    for f in HOUSE_FIELDS:
+        if f in payload:
+            old = getattr(h, f, None)
+            new = payload[f]
+            if old != new and new not in (None, ""):
+                changes.append(f + ": " + str(old) + " -> " + str(new))
+                setattr(h, f, new)
+    log_activity(db, "house", h.id, "update",
+                 "Изменён дом " + h.address + ("; " + "; ".join(changes) if changes else ""),
+                 payload.get("_user"))
+    db.commit()
+    db.refresh(h)
+    return house_dict(h)
+
+
+@router.post("/{house_id}/archive")
+def archive_house(house_id: int, payload: dict = Body(default={}), db: Session = Depends(get_db)):
+    h = db.query(House).get(house_id)
+    if not h:
+        raise HTTPException(404, "Дом не найден")
+    h.status = "archived"
+    log_activity(db, "house", h.id, "update", "Дом перемещён в архив: " + h.address,
+                 payload.get("_user"))
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/{house_id}")
+def delete_house(house_id: int, db: Session = Depends(get_db)):
+    h = db.query(House).get(house_id)
+    if not h:
+        raise HTTPException(404, "Дом не найден")
+    has_meetings = db.query(Meeting).filter(Meeting.house_id == h.id).count() > 0
+    has_tasks = db.query(Task).filter(Task.house_id == h.id).count() > 0
+    if has_meetings or has_tasks:
+        raise HTTPException(409, "У дома есть собрания или задачи. Удаление заблокировано, "
+                                 "чтобы не потерять финансовые данные. Используйте архивирование.")
+    log_activity(db, "house", h.id, "delete", "Удалён дом: " + h.address)
+    db.delete(h)
+    db.commit()
+    return {"ok": True}

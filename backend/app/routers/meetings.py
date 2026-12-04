@@ -1,0 +1,220 @@
+from datetime import datetime
+from fastapi import APIRouter, Depends, HTTPException, Body
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import or_
+from ..database import get_db
+from ..models import (Meeting, House, MeetingType, Employee, MeetingEmployee,
+                      Task, Payment, ManagementCompany, ActivityLog)
+from ..utils import log_activity, require, parse_date, rub_to_kop
+
+router = APIRouter(prefix="/api/meetings", tags=["meetings"])
+
+VALID_STATUS = {"scheduled": "Запланировано", "preparation": "Подготовка", "in_work": "В работе",
+                "done": "Проведено", "completed": "Завершено", "canceled": "Отменено"}
+VALID_RESULT = {"success": "Успешное", "failure": "Неуспешное"}
+
+
+def meeting_dict(m: Meeting):
+    received = sum(p.amount_kopecks for p in m.payments)
+    return {
+        "id": m.id, "title": m.title, "house_id": m.house_id,
+        "house_address": m.house.address if m.house else "",
+        "type_id": m.type_id, "type_name": m.type.name if m.type else "",
+        "date": m.meeting_date.isoformat() if m.meeting_date else None,
+        "time": m.meeting_time, "company_id": m.company_id,
+        "company_name": m.company.name if m.company else (m.house.company.name if m.house and m.house.company else ""),
+        "cost": m.cost_kopecks / 100, "accrued": m.accrued_kopecks / 100,
+        "received": received / 100, "debt": (m.cost_kopecks - received) / 100,
+        "comment": m.comment, "responsible_id": m.responsible_id,
+        "responsible_name": m.responsible.full_name if m.responsible else "",
+        "status": m.status, "result": m.result, "result_note": m.result_note,
+        "archived": m.archived,
+        "employees": [{"id": l.employee.id, "name": l.employee.full_name, "role": l.role}
+                      for l in m.employees],
+        "created_at": m.created_at.isoformat() if m.created_at else None,
+    }
+
+
+def apply_filters(db: Session, q="", house_id=None, type_id=None, employee_id=None,
+                  status="", result="", date_from=None, date_to=None, archived=None):
+    query = db.query(Meeting).options(joinedload(Meeting.house), joinedload(Meeting.type),
+                                      joinedload(Meeting.responsible))
+    if q:
+        like = "%" + q + "%"
+        query = query.join(House).filter(or_(Meeting.title.ilike(like), House.address.ilike(like)))
+    if house_id:
+        query = query.filter(Meeting.house_id == house_id)
+    if type_id:
+        query = query.filter(Meeting.type_id == type_id)
+    if status:
+        query = query.filter(Meeting.status == status)
+    if result:
+        query = query.filter(Meeting.result == result)
+    if date_from:
+        query = query.filter(Meeting.meeting_date >= date_from)
+    if date_to:
+        query = query.filter(Meeting.meeting_date <= date_to)
+    if employee_id:
+        query = query.join(MeetingEmployee).filter(MeetingEmployee.employee_id == employee_id)
+    if archived is not None:
+        query = query.filter(Meeting.archived == archived)
+    return query
+
+
+@router.get("")
+def list_meetings(q: str = "", house_id: int = 0, type_id: int = 0, employee_id: int = 0,
+                  status: str = "", result: str = "", date_from: str = "", date_to: str = "",
+                  archived: str = "", page: int = 1, per_page: int = 20,
+                  db: Session = Depends(get_db)):
+    query = apply_filters(db, q, house_id or None, type_id or None, employee_id or None,
+                          status, result, date_from or None, date_to or None,
+                          None if archived == "" else (archived == "true"))
+    total = query.count()
+    rows = (query.order_by(Meeting.meeting_date.desc(), Meeting.id.desc())
+            .offset((page - 1) * per_page).limit(per_page).all())
+    return {"total": total, "page": page, "per_page": per_page,
+            "items": [meeting_dict(m) for m in rows]}
+
+
+@router.post("")
+def create_meeting(payload: dict = Body(...), db: Session = Depends(get_db)):
+    house = db.query(House).get(int(payload.get("house_id") or 0))
+    if not house:
+        raise HTTPException(400, "Обязательное поле не заполнено или не найдено: Дом")
+    mdate = parse_date(require(payload, "date", "Дата проведения"))
+    m = Meeting(title=(payload.get("title") or "").strip() or "Собрание: " + house.address,
+                house_id=house.id, meeting_date=mdate,
+                meeting_time=payload.get("time") or None,
+                type_id=int(payload["type_id"]) if payload.get("type_id") else None,
+                company_id=house.company_id,
+                cost_kopecks=rub_to_kop(payload.get("cost")),
+                accrued_kopecks=rub_to_kop(payload.get("cost")),
+                comment=payload.get("comment") or None,
+                responsible_id=int(payload["responsible_id"]) if payload.get("responsible_id") else None,
+                status=payload.get("status") or "scheduled")
+    db.add(m)
+    db.flush()
+    for eid in (payload.get("employee_ids") or []):
+        db.add(MeetingEmployee(meeting_id=m.id, employee_id=int(eid),
+                               role=(payload.get("employee_roles") or {}).get(str(eid), "")))
+    log_activity(db, "meeting", m.id, "create",
+                 "Создано собрание №" + str(m.id) + ": " + m.title + " (" + str(m.meeting_date) + ")",
+                 payload.get("_user"))
+    db.commit()
+    db.refresh(m)
+    return meeting_dict(m)
+
+
+@router.get("/{meeting_id}")
+def meeting_detail(meeting_id: int, db: Session = Depends(get_db)):
+    m = db.query(Meeting).get(meeting_id)
+    if not m:
+        raise HTTPException(404, "Собрание не найдено")
+    logs = (db.query(ActivityLog).filter(ActivityLog.entity_type == "meeting",
+                                         ActivityLog.entity_id == m.id)
+            .order_by(ActivityLog.created_at.desc()).limit(50).all())
+    d = meeting_dict(m)
+    d["payments"] = [{"id": p.id, "amount": p.amount_kopecks / 100,
+                      "paid_at": p.paid_at.isoformat(), "comment": p.comment} for p in m.payments]
+    d["tasks"] = [{"id": t.id, "title": t.title, "status": t.status, "priority": t.priority,
+                   "assignee": t.assignee.full_name if t.assignee else "",
+                   "due_date": t.due_date.isoformat() if t.due_date else None,
+                   "reward": t.reward_kopecks / 100} for t in
+                  db.query(Task).filter(Task.meeting_id == m.id).order_by(Task.created_at.desc()).all()]
+    d["logs"] = [{"id": l.id, "action": l.action, "description": l.description,
+                  "user": l.user_name, "created": l.created_at.isoformat()} for l in logs]
+    return d
+
+
+@router.put("/{meeting_id}")
+def update_meeting(meeting_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+    m = db.query(Meeting).get(meeting_id)
+    if not m:
+        raise HTTPException(404, "Собрание не найдено")
+    changes = []
+    if "house_id" in payload and payload["house_id"] and int(payload["house_id"]) != m.house_id:
+        m.house_id = int(payload["house_id"]); changes.append("дом")
+        h = db.query(House).get(m.house_id); m.company_id = h.company_id if h else None
+    if "date" in payload and payload["date"]:
+        nd = parse_date(payload["date"])
+        if nd != m.meeting_date:
+            changes.append("дата: " + str(m.meeting_date) + " -> " + str(nd)); m.meeting_date = nd
+    if "time" in payload:
+        m.meeting_time = payload["time"] or None
+    if "title" in payload:
+        m.title = payload["title"]
+    if "type_id" in payload:
+        m.type_id = int(payload["type_id"]) if payload["type_id"] else None
+    if "cost" in payload:
+        kop = rub_to_kop(payload.get("cost"))
+        if kop != m.cost_kopecks:
+            changes.append("стоимость: " + str(m.cost_kopecks / 100) + " -> " + str(kop / 100) + " руб.")
+            m.cost_kopecks = kop
+            m.accrued_kopecks = kop
+    if "comment" in payload:
+        m.comment = payload["comment"] or None
+    if "responsible_id" in payload:
+        m.responsible_id = int(payload["responsible_id"]) if payload["responsible_id"] else None
+    if "status" in payload and payload["status"] and payload["status"] != m.status:
+        changes.append("статус: " + VALID_STATUS.get(m.status, m.status) + " -> " + VALID_STATUS.get(payload["status"], payload["status"]))
+        m.status = payload["status"]
+        log_activity(db, "meeting", m.id, "status", "Собрание №" + str(m.id) + ": изменён статус на '"
+                     + VALID_STATUS.get(m.status, m.status) + "'", payload.get("_user"))
+    if "employee_ids" in payload:
+        db.query(MeetingEmployee).filter(MeetingEmployee.meeting_id == m.id).delete()
+        for eid in (payload.get("employee_ids") or []):
+            db.add(MeetingEmployee(meeting_id=m.id, employee_id=int(eid),
+                                   role=(payload.get("employee_roles") or {}).get(str(eid), "")))
+    log_activity(db, "meeting", m.id, "update",
+                 "Изменено собрание №" + str(m.id) + ("; " + "; ".join(changes) if changes else ""),
+                 payload.get("_user"))
+    db.commit()
+    db.refresh(m)
+    return meeting_dict(m)
+
+
+@router.post("/{meeting_id}/result")
+def set_result(meeting_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+    m = db.query(Meeting).get(meeting_id)
+    if not m:
+        raise HTTPException(404, "Собрание не найдено")
+    result = payload.get("result")
+    if result not in VALID_RESULT:
+        raise HTTPException(400, "Результат должен быть 'success' или 'failure'")
+    m.result = result
+    m.result_note = payload.get("result_note") or None
+    if m.status not in ("done", "completed"):
+        m.status = "completed"
+    log_activity(db, "meeting", m.id, "result",
+                 "Собрание №" + str(m.id) + ": зафиксирован результат '" + VALID_RESULT[result]
+                 + "'" + ((". Пояснение: " + m.result_note) if m.result_note else ""),
+                 payload.get("_user"))
+    db.commit()
+    return meeting_dict(m)
+
+
+@router.post("/{meeting_id}/archive")
+def archive_meeting(meeting_id: int, payload: dict = Body(default={}), db: Session = Depends(get_db)):
+    m = db.query(Meeting).get(meeting_id)
+    if not m:
+        raise HTTPException(404, "Собрание не найдено")
+    m.archived = not m.archived
+    log_activity(db, "meeting", m.id, "update",
+                 ("Собрание №" + str(m.id) + " перемещено в архив") if m.archived
+                 else ("Собрание №" + str(m.id) + " возвращено из архива"), payload.get("_user"))
+    db.commit()
+    return {"ok": True, "archived": m.archived}
+
+
+@router.delete("/{meeting_id}")
+def delete_meeting(meeting_id: int, db: Session = Depends(get_db)):
+    m = db.query(Meeting).get(meeting_id)
+    if not m:
+        raise HTTPException(404, "Собрание не найдено")
+    if db.query(Payment).filter(Payment.meeting_id == m.id).count() > 0:
+        raise HTTPException(409, "По собранию есть платежи. Удаление заблокировано, "
+                                 "используйте архивирование, чтобы сохранить финансовую историю.")
+    db.delete(m)
+    log_activity(db, "meeting", meeting_id, "delete", "Удалено собрание №" + str(meeting_id))
+    db.commit()
+    return {"ok": True}
