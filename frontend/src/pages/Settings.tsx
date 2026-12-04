@@ -8,7 +8,8 @@ export default function Settings() {
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
   const [types, setTypes] = useState<any[]>([]);
-  const [newType, setNewType] = useState('');
+  const [newType, setNewType] = useState<any>({ name: '', default_price: '' });
+  const [editType, setEditType] = useState<any>(null);
   const [backups, setBackups] = useState<any[]>([]);
   const [restoreName, setRestoreName] = useState<string | null>(null);
 
@@ -27,7 +28,16 @@ export default function Settings() {
 
   async function addType() {
     setErr(''); setOk('');
-    try { await api.post('/meeting-types', { name: newType }); setNewType(''); setOk('Тип добавлен'); load(); }
+    try {
+      await api.post('/meeting-types', newType);
+      setNewType({ name: '', default_price: '' });
+      setOk('Тип добавлен'); load();
+    } catch (e: any) { setErr(e.message); }
+  }
+
+  async function saveType(f: any) {
+    setErr(''); setOk('');
+    try { await api.put('/meeting-types/' + f.id, f); setEditType(null); setOk('Тип сохранён'); load(); }
     catch (e: any) { setErr(e.message); }
   }
 
@@ -47,7 +57,7 @@ export default function Settings() {
     if (!restoreName) return;
     setErr(''); setOk('');
     try {
-      const r = await api.post('/backup/restore', { name: restoreName });
+      await api.post('/backup/restore', { name: restoreName });
       setRestoreName(null);
       setOk('База восстановлена. Обновите страницу.');
     } catch (e: any) { setErr(e.message); }
@@ -92,7 +102,7 @@ export default function Settings() {
               <li>МКД ПРО — локальная CRM для учёта собраний МКД.</li>
               <li>Все данные хранятся локально в папке database/mkd.db.</li>
               <li>Резервные копии — в папке backups/.</li>
-              <li>Деньги хранятся в копейках, чтобы исключить ошибки округления.</li>
+              <li>Календарь: собрания (красный), ГЖИ (синий), «можно звонить» — зелёный через 10 рабочих дней.</li>
             </ul>
           </Card>
         </div>
@@ -100,17 +110,23 @@ export default function Settings() {
 
       {tab === 'types' && (
         <Card>
-          <h3 className="font-semibold mb-4">Типы собраний</h3>
-          <div className="flex gap-2 mb-4">
-            <input className="input !w-80" placeholder="Новый тип собрания" value={newType}
-              onChange={(e) => setNewType(e.target.value)} />
+          <h3 className="font-semibold mb-2">Типы собраний</h3>
+          <p className="text-xs text-slate-400 mb-3">Типовая стоимость подставляется автоматически при создании собрания.</p>
+          <div className="flex flex-wrap gap-2 mb-4">
+            <input className="input !w-72" placeholder="Новый тип собрания" value={newType.name}
+              onChange={(e) => setNewType({ ...newType, name: e.target.value })} />
+            <input className="input !w-40" placeholder="Типовая стоимость, ₽" type="number" value={newType.default_price}
+              onChange={(e) => setNewType({ ...newType, default_price: e.target.value })} />
             <button className="btn" onClick={addType}>Добавить</button>
           </div>
           <ul className="space-y-2">
             {types.map((t: any) => (
               <li key={t.id} className="flex items-center justify-between border-t border-slate-100 pt-2 text-sm">
-                <span>{t.name}</span>
-                <button className="text-rose-500 text-xs hover:underline" onClick={() => delType(t.id)}>удалить</button>
+                <span>{t.name} {t.default_price ? <span className="text-slate-400">· типовая цена {t.default_price} ₽</span> : ''}</span>
+                <span className="space-x-3">
+                  <button className="text-blue-600 text-xs hover:underline" onClick={() => setEditType(t)}>изменить</button>
+                  <button className="text-rose-500 text-xs hover:underline" onClick={() => delType(t.id)}>удалить</button>
+                </span>
               </li>
             ))}
           </ul>
@@ -145,6 +161,19 @@ export default function Settings() {
           {backups.length === 0 && <Empty text="Копий пока нет" />}
         </Card>
       )}
+
+      <Modal open={!!editType} title="Тип собрания" onClose={() => setEditType(null)}>
+        {editType && (
+          <div>
+            <Field label="Название"><input className="input" value={editType.name}
+              onChange={(e) => setEditType({ ...editType, name: e.target.value })} /></Field>
+            <div className="mt-3"><Field label="Типовая стоимость, ₽">
+              <input type="number" className="input" value={editType.default_price || ''}
+                onChange={(e) => setEditType({ ...editType, default_price: e.target.value })} /></Field></div>
+            <div className="mt-4 flex justify-end"><button className="btn" onClick={() => saveType(editType)}>Сохранить</button></div>
+          </div>
+        )}
+      </Modal>
 
       <Modal open={!!restoreName} title="Восстановление базы данных" onClose={() => setRestoreName(null)}>
         <p className="text-sm text-slate-600">
