@@ -62,11 +62,12 @@ def apply_filters(db: Session, q="", house_id=None, type_id=None, employee_id=No
 
 
 @router.get("")
-def list_meetings(q: str = "", house_id: int = 0, type_id: int = 0, employee_id: int = 0,
+def list_meetings(q: str = "", house_id: int | None = None, type_id: int | None = None,
+                  employee_id: int | None = None,
                   status: str = "", result: str = "", date_from: str = "", date_to: str = "",
                   archived: str = "", page: int = 1, per_page: int = 20,
                   db: Session = Depends(get_db)):
-    query = apply_filters(db, q, house_id or None, type_id or None, employee_id or None,
+    query = apply_filters(db, q, house_id, type_id, employee_id,
                           status, result, date_from or None, date_to or None,
                           None if archived == "" else (archived == "true"))
     total = query.count()
