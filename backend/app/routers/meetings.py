@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, date
 from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_
@@ -28,7 +28,9 @@ def meeting_dict(m: Meeting):
         "house_address": m.house.address if m.house else "",
         "type_id": m.type_id, "type_name": m.type.name if m.type else "",
         "date": m.meeting_date.isoformat() if m.meeting_date else None,
-        "time": m.meeting_time, "company_id": m.company_id,
+        "time": m.meeting_time,
+        "gzhi_date": m.gzhi_date.isoformat() if m.gzhi_date else None,
+        "company_id": m.company_id,
         "company_name": m.company.name if m.company else (m.house.company.name if m.house and m.house.company else ""),
         "cost": m.cost_kopecks / 100, "accrued": m.accrued_kopecks / 100,
         "received": received / 100, "debt": (m.cost_kopecks - received) / 100,
@@ -93,6 +95,7 @@ def create_meeting(payload: dict = Body(...), db: Session = Depends(get_db)):
     m = Meeting(title=(payload.get("title") or "").strip() or "Собрание: " + house.address,
                 house_id=house.id, meeting_date=mdate,
                 meeting_time=payload.get("time") or None,
+                gzhi_date=parse_date(payload.get("gzhi_date")) if payload.get("gzhi_date") else None,
                 type_id=int(payload["type_id"]) if payload.get("type_id") else None,
                 company_id=house.company_id,
                 cost_kopecks=rub_to_kop(payload.get("cost")),
@@ -147,6 +150,11 @@ def update_meeting(meeting_id: int, payload: dict = Body(...), db: Session = Dep
         nd = parse_date(payload["date"])
         if nd != m.meeting_date:
             changes.append("дата: " + str(m.meeting_date) + " -> " + str(nd)); m.meeting_date = nd
+    if "gzhi_date" in payload:
+        nd = parse_date(payload["gzhi_date"]) if payload["gzhi_date"] else None
+        if nd != m.gzhi_date:
+            m.gzhi_date = nd
+            changes.append("дата ГЖИ: " + (nd.isoformat() if nd else "очищена"))
     if "time" in payload:
         m.meeting_time = payload["time"] or None
     if "title" in payload:
