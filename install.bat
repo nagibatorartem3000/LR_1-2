@@ -1,5 +1,5 @@
 @echo off
-rem ASCII-only on purpose: batch files with Cyrillic break cmd parsing
+rem Fixed: no escape sequences, backslashes preserved literally
 echo ============================================
 echo   MKD CRM - installation
 echo ============================================
@@ -22,14 +22,19 @@ if errorlevel 1 (
 )
 
 echo [1/4] Creating Python virtual environment...
-if not exist "backendenv" (
-  python -m venv "backendenv"
+if not exist backend\venv\Scripts\python.exe (
+  python -m venv backend\venv
+  if errorlevel 1 (
+    echo [ERROR] Failed to create venv.
+    pause
+    exit /b 1
+  )
 )
 
 echo [2/4] Installing backend dependencies...
-call "backendenvScriptsactivate.bat"
+call backend\venv\Scripts\activate.bat
 python -m pip install --upgrade pip
-pip install -r "backendequirements.txt"
+pip install -r backend\requirements.txt
 if errorlevel 1 (
   echo [ERROR] pip install failed. Check internet connection.
   pause
