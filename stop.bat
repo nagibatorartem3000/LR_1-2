@@ -1,7 +1,6 @@
 @echo off
-chcp 65001 >nul
-echo Остановка МКД ПРО...
-taskkill /f /im python.exe /fi "WINDOWTITLE eq MKD CRM Backend" >nul 2>nul
+rem ASCII-only on purpose: batch files with Cyrillic break cmd parsing
+echo Stopping MKD CRM...
 wmic process where "commandline like '%%uvicorn%%app.main%%' and name='python.exe'" call terminate >nul 2>nul
-echo Готово. База данных сохранена.
+echo Done. All data is saved in databasemkd.db
 pause

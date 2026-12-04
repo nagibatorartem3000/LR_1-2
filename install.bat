@@ -1,45 +1,62 @@
 @echo off
-chcp 65001 >nul
+rem ASCII-only on purpose: batch files with Cyrillic break cmd parsing
 echo ============================================
-echo   МКД ПРО — первоначальная установка
+echo   MKD CRM - installation
 echo ============================================
-echo.
+
+cd /d "%~dp0"
 
 where python >nul 2>nul
 if errorlevel 1 (
-  echo [ОШИБКА] Python не найден. Установите Python 3.10+ с python.org
-  echo При установке отметьте галочку "Add Python to PATH".
+  echo [ERROR] Python not found. Install Python 3.10+ from python.org
+  echo and check the box "Add Python to PATH" during install.
   pause
   exit /b 1
 )
 
 where node >nul 2>nul
 if errorlevel 1 (
-  echo [ОШИБКА] Node.js не найден. Установите LTS-версию с nodejs.org
+  echo [ERROR] Node.js not found. Install LTS version from nodejs.org
   pause
   exit /b 1
 )
 
-echo [1/4] Создание виртуального окружения Python...
-if not exist backend\venv (
-  python -m venv backend\venv
+echo [1/4] Creating Python virtual environment...
+if not exist "backendenv" (
+  python -m venv "backendenv"
 )
 
-echo [2/4] Установка зависимостей backend...
-call backend\venv\Scripts\activate.bat
-pip install -r backend\requirements.txt
+echo [2/4] Installing backend dependencies...
+call "backendenvScriptsactivate.bat"
+python -m pip install --upgrade pip
+pip install -r "backendequirements.txt"
+if errorlevel 1 (
+  echo [ERROR] pip install failed. Check internet connection.
+  pause
+  exit /b 1
+)
 
-echo [3/4] Установка зависимостей frontend...
+echo [3/4] Installing frontend dependencies...
 cd frontend
 call npm install
+if errorlevel 1 (
+  echo [ERROR] npm install failed. Check internet connection.
+  pause
+  exit /b 1
+)
 
-echo [4/4] Сборка frontend...
+echo [4/4] Building frontend...
 call npm run build
+if errorlevel 1 (
+  echo [ERROR] npm build failed.
+  pause
+  exit /b 1
+)
 cd ..
 
 echo.
 echo ============================================
-echo   Установка завершена успешно!
-echo   Запускайте приложение через start.bat
+echo   Installation finished successfully!
+echo   Run start.bat to launch the application.
 echo ============================================
 pause
