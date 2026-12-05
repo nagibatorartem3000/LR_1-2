@@ -30,22 +30,23 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [mapping, setMapping] = useState<any>({});
   const [sample, setSample] = useState<any[]>([]);
+  const [stage, setStage] = useState<'file' | 'map' | 'preview'>('file');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
   function reset() {
     setFile(null); setPreview(null); setRows([]); setSelected(new Set());
-    setMapping({}); setSample([]); setErr('');
+    setMapping({}); setSample([]); setErr(''); setStage('file');
   }
 
-  function afterPreview(res: any) {
+  function afterPreview(res: any, goStage: 'map' | 'preview') {
     setPreview(res);
     setRows(res.rows || []);
     setSelected(new Set((res.rows || [])
       .map((r: any, i: number) => (r.house_id && r.apartment ? i : -1))
       .filter((i: number) => i >= 0)));
     if (res.columns && Object.keys(res.columns).length) {
-      setMapping({
+      setMapping((prev: any) => Object.keys(prev).length ? prev : {
         header_row: res.header_row,
         address: res.columns.address ?? null,
         apartment: res.columns.apartment ?? null,
@@ -53,11 +54,15 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
         ownership_type: res.columns.ownership_type ?? null,
         owner_number: res.columns.owner_number ?? null,
       });
-    } else if (res.needs_mapping) {
+    }
+    if (res.needs_mapping) {
       setSample(res.sample || []);
       setMapping({ header_row: 0, address: null, apartment: null, area: null,
         ownership_type: null, owner_number: null });
+      setStage('map');
+      return;
     }
+    setStage(goStage);
   }
 
   async function loadPreview(mappingOverride?: any) {
@@ -73,15 +78,15 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
         fd.append('mapping', JSON.stringify(m));
       }
       const res = await api.upload('/houses/registry/import/preview', fd);
-      afterPreview(res);
+      // с явным сопоставлением идём сразу к предпросмотру,
+      // автопроверка всегда открывает шаг выбора столбцов
+      afterPreview(res, mappingOverride !== undefined ? 'preview' : 'map');
     } catch (e: any) { setErr(e.message); }
     setBusy(false);
   }
 
   function setCol(field: string, value: string) {
-    const next = { ...mapping, [field]: value === '' ? null : Number(value) };
-    setMapping(next);
-    loadPreview(next);
+    setMapping({ ...mapping, [field]: value === '' ? null : Number(value) });
   }
 
   function toggleRow(i: number) {
@@ -115,7 +120,7 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
     <Modal open={props.open} title="Импорт реестра из Excel" onClose={() => { reset(); props.onClose(); }} wide>
       <div>
         <ErrorBanner message={err} />
-        {(!preview || preview.needs_mapping) ? (
+        {stage === 'file' || stage === 'map' ? (
           <div className="space-y-4">
             <p className="text-sm text-slate-500">
               Загрузите Excel-файл (.xlsx). Программа попробует распознать столбцы сама,
@@ -127,9 +132,12 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
             <button className="btn" disabled={busy || !file} onClick={() => loadPreview()}>
               {busy ? 'Обработка…' : 'Проверить файл'}
             </button>
-            {preview && preview.needs_mapping && (
+            {stage === 'map' && preview && (
               <div className="border-t border-slate-200 pt-4">
-                <h4 className="font-semibold text-sm mb-2">Шаг 2. Выберите столбцы из вашего файла</h4>
+                <h4 className="font-semibold text-sm mb-2">
+                  Шаг 2. Выберите столбцы из вашего файла
+                  {preview.headers && preview.headers.length ? ' (распознаны автоматически — проверьте)' : ''}
+                </h4>
                 <div className="grid sm:grid-cols-2 gap-3">
                   {Object.keys(REG_FIELDS).map((field) => (
                     <div key={field}>
@@ -167,13 +175,13 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
                   </div>
                 )}
                 <button className="btn mt-3" disabled={busy || mapping.apartment === null || mapping.apartment === undefined}
-                  onClick={() => loadPreview()}>
+                  onClick={() => loadPreview(mapping)}>
                   {busy ? 'Обработка…' : 'Продолжить с выбранными столбцами'}
                 </button>
               </div>
             )}
           </div>
-        ) : (
+        ) : stage === 'preview' && preview && (
           <div className="space-y-3">
             <div className="text-sm">
               Найдено строк: <b>{preview.total}</b> · сопоставлено с домами: <b className="text-emerald-600">{preview.matched}</b> ·
@@ -215,6 +223,7 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
               </table>
             </div>
             <div className="flex justify-end gap-2">
+              <button className="btn-secondary" onClick={() => setStage('map')}>← Изменить столбцы</button>
               <button className="btn-secondary" onClick={() => { reset(); }}>Другой файл</button>
               <button className="btn" disabled={busy || selected.size === 0} onClick={apply}>
                 {busy ? 'Импорт…' : 'Импортировать выбранные (' + selected.size + ')'}
