@@ -224,3 +224,16 @@ class CalendarEvent(Base):
     note = Column(Text)
     color = Column(String(32), nullable=False, default="amber")
     created_at = Column(DateTime, default=datetime.utcnow)
+","uri":"repo://nagibatorartem3000/LR_1-2/sha/31ba2aae9bf40f1efd1e79711363209c9f1a4f5a/contents/backend/app/models.py"},"type":"resource"}]}}
+
+
+class MeetingComment(Base):
+    """Комментарий к собранию (можно добавлять сколько угодно)."""
+    __tablename__ = "meeting_comments"
+    id = Column(Integer, primary_key=True)
+    meeting_id = Column(Integer, ForeignKey("meetings.id"), nullable=False)
+    text = Column(Text, nullable=False)
+    author = Column(String(255))
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    meeting = relationship("Meeting")
