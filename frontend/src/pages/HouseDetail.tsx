@@ -4,6 +4,121 @@ import { api, fmtMoney, fmtDate, fmtDateTime } from '../api';
 import { Card, Badge, Empty, ErrorBanner, Modal, Field, confirmDialog } from '../ui';
 import { HouseForm } from './Houses';
 
+function HousePicker(props: { value: number | null; onChange: (v: string) => void }) {
+  const [houses, setHouses] = useState<any[]>([]);
+  useEffect(() => { api.get('/houses?per_page=1000').then((d: any) => setHouses(d.items)).catch(() => {}); }, []);
+  return (
+    <select className="input !py-1 !text-xs" value={props.value || ''} onChange={(e) => props.onChange(e.target.value)}>
+      <option value="">— без дома —</option>
+      {houses.map((h: any) => <option key={h.id} value={h.id}>{h.address}</option>)}
+    </select>
+  );
+}
+
+function RegistryImportModal(props: { houseId: string; open: boolean; onClose: () => void; onImported: (res: any) => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<any>(null);
+  const [rows, setRows] = useState<any[]>([]);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  function reset() { setFile(null); setPreview(null); setRows([]); setErr(''); }
+
+  async function loadPreview() {
+    setErr('');
+    if (!file) { setErr('Выберите файл .xlsx'); return; }
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await api.upload('/houses/registry/import/preview?house_id=' + props.houseId, fd);
+      setPreview(res);
+      setRows(res.rows || []);
+    } catch (e: any) { setErr(e.message); }
+    setBusy(false);
+  }
+
+  function setRowHouse(i: number, houseId: string) {
+    setRows(rows.map((r, j) => j === i ? { ...r, house_id: houseId ? Number(houseId) : null } : r));
+  }
+
+  async function apply() {
+    setErr('');
+    const toImport = rows.filter((r) => r.house_id && r.apartment);
+    if (!toImport.length) { setErr('Нет строк, привязанных к дому. Укажите дом для строк вручную.'); return; }
+    setBusy(true);
+    try {
+      const res: any = await api.post('/houses/registry/import/apply', { rows: toImport });
+      props.onImported(res);
+      reset();
+    } catch (e: any) { setErr(e.message); }
+    setBusy(false);
+  }
+
+  return (
+    <Modal open={props.open} title="Импорт реестра из Excel" onClose={() => { reset(); props.onClose(); }} wide>
+      <div>
+        <ErrorBanner message={err} />
+        {!preview ? (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-500">
+              Загрузите Excel-файл (.xlsx) со столбцами: адрес, квартира, площадь,
+              вид собственности, номер свидетельства. Названия улиц могут быть полными
+              («улица Ленина, дом 10») — программа сама сопоставит их с домами.
+            </p>
+            <input type="file" accept=".xlsx,.xlsm" className="input"
+              onChange={(e) => setFile(e.target.files ? e.target.files[0] : null)} />
+            <button className="btn" disabled={busy || !file} onClick={loadPreview}>
+              {busy ? 'Обработка…' : 'Проверить файл'}
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="text-sm">
+              Найдено строк: <b>{preview.total}</b> · сопоставлено с домами: <b className="text-emerald-600">{preview.matched}</b> ·
+              не сопоставлено: <b className="text-rose-600">{preview.unmatched}</b>.
+              Проверьте дом у несопоставленных строк (можно выбрать вручную).
+            </div>
+            <div className="border border-slate-200 rounded-lg max-h-80 overflow-y-auto">
+              <table className="w-full min-w-[640px] text-sm">
+                <thead className="sticky top-0 bg-white"><tr>
+                  <th className="table-th">Стр.</th><th className="table-th">Адрес из файла</th>
+                  <th className="table-th">Кв.</th><th className="table-th">Площадь</th>
+                  <th className="table-th">Дом</th><th className="table-th">Совпадение</th>
+                </tr></thead>
+                <tbody>
+                  {rows.map((r, i) => (
+                    <tr key={i} className={r.status === 'unmatched' ? 'bg-rose-50' : ''}>
+                      <td className="table-td text-slate-400">{r.row}</td>
+                      <td className="table-td">{r.excel_address || '—'}</td>
+                      <td className="table-td">{r.apartment}</td>
+                      <td className="table-td">{r.area || '—'}</td>
+                      <td className="table-td">
+                        <HousePicker value={r.house_id} onChange={(v) => setRowHouse(i, v)} />
+                      </td>
+                      <td className="table-td">
+                        {r.status === 'matched'
+                          ? <span className="text-emerald-600">{Math.round(r.score * 100)}%</span>
+                          : <span className="text-rose-500">нет</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button className="btn-secondary" onClick={() => { reset(); }}>Другой файл</button>
+              <button className="btn" disabled={busy} onClick={apply}>
+                {busy ? 'Импорт…' : 'Импортировать подтверждённые строки'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 export default function HouseDetail() {
   const { id } = useParams();
   const [data, setData] = useState<any>(null);
@@ -11,6 +126,8 @@ export default function HouseDetail() {
   const [edit, setEdit] = useState(false);
   const [registry, setRegistry] = useState<any[]>([]);
   const [newRow, setNewRow] = useState({ apartment: '', area: '', ownership_type: '', owner_number: '' });
+  const [importOpen, setImportOpen] = useState(false);
+  const [okMsg, setOkMsg] = useState('');
   const nav = useNavigate();
 
   const load = useCallback(() => {
@@ -59,7 +176,7 @@ export default function HouseDetail() {
           <h1 className="text-2xl font-semibold mt-1">{h.address}</h1>
           <div className="mt-1 flex gap-2 items-center">
             <Badge kind="house" value={h.status} />
-            {h.company_name && <span className="text-sm text-slate-500">УК: {h.company_name} (заказчик)</span>}
+            {h.management_type && <span className="text-sm text-slate-500">Способ управления: {h.management_type}</span>}
           </div>
         </div>
         <div className="flex gap-2">
@@ -70,17 +187,16 @@ export default function HouseDetail() {
       </div>
 
       <ErrorBanner message={err} />
+      {okMsg && <div className="rounded-lg bg-emerald-50 text-emerald-700 px-4 py-2 text-sm">{okMsg}</div>}
 
       <div className="grid lg:grid-cols-3 gap-4">
         <Card>
           <h3 className="font-semibold mb-3">Основная информация</h3>
           <dl className="space-y-2 text-sm">
-            <div className="flex justify-between"><dt className="text-slate-400">УК</dt><dd>{h.company_name || '—'}</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-400">Способ управления</dt><dd>{h.management_type || '—'}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-400">Площадь</dt><dd>{h.area ? h.area + ' м²' : '—'}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-400">Квартир</dt><dd>{h.apartments || '—'}</dd></div>
-            <div className="flex justify-between"><dt className="text-slate-400">Подъездов</dt><dd>{h.entrances || '—'}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-400">Этажей</dt><dd>{h.floors || '—'}</dd></div>
-            <div className="flex justify-between"><dt className="text-slate-400">Контакт</dt><dd>{h.contact_person || '—'}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-400">Телефон</dt><dd>{h.phone || '—'}</dd></div>
           </dl>
           {h.comment && <p className="mt-3 text-sm text-slate-500">{h.comment}</p>}
@@ -92,7 +208,6 @@ export default function HouseDetail() {
             <div className="flex justify-between"><dt className="text-slate-400">Начислено</dt><dd className="font-medium">{fmtMoney(data.finance.accrued)}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-400">Получено</dt><dd className="font-medium text-emerald-600">{fmtMoney(data.finance.received)}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-400">Задолженность</dt><dd className="font-medium text-rose-600">{fmtMoney(data.finance.debt)}</dd></div>
-            <div className="flex justify-between"><dt className="text-slate-400">Сотрудников участвовало</dt><dd>{data.employees_count}</dd></div>
           </dl>
         </Card>
 
@@ -111,11 +226,15 @@ export default function HouseDetail() {
         </Card>
       </div>
 
-      {/* Реестр квартир */}
       <Card className="!p-0 overflow-x-auto">
         <div className="px-5 pt-5 flex items-center justify-between">
           <h3 className="font-semibold">Реестр квартир ({registry.length})</h3>
-          <span className="text-xs text-slate-400">Общая площадь по реестру: {totalArea ? totalArea + ' м²' : '—'}</span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-slate-400">Общая площадь по реестру: {totalArea ? totalArea + ' м²' : '—'}</span>
+            <button className="btn-secondary !py-1.5 !text-xs" onClick={() => { setOkMsg(''); setImportOpen(true); }}>
+              ⬆ Импорт из Excel
+            </button>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2 p-4">
           <input className="input !w-28" placeholder="Квартира" value={newRow.apartment}
@@ -148,7 +267,7 @@ export default function HouseDetail() {
             ))}
           </tbody>
         </table>
-        {registry.length === 0 && <Empty text="Реестр пуст. Добавьте квартиры вручную (по одной или списком)." />}
+        {registry.length === 0 && <Empty text="Реестр пуст. Добавьте квартиры вручную или импортируйте из Excel." />}
       </Card>
 
       <Card className="!p-0 overflow-x-auto">
@@ -186,6 +305,15 @@ export default function HouseDetail() {
       <Modal open={edit} title="Редактировать дом" onClose={() => setEdit(false)} wide>
         <HouseForm initial={h} onSaved={() => { setEdit(false); load(); }} />
       </Modal>
+
+      <RegistryImportModal houseId={id!} open={importOpen} onClose={() => setImportOpen(false)}
+        onImported={(res: any) => {
+          setImportOpen(false);
+          setOkMsg('Импорт завершён: добавлено ' + res.added +
+            (res.skipped ? ', пропущено ' + res.skipped : '') +
+            (res.no_house ? ', без дома ' + res.no_house : ''));
+          load();
+        }} />
     </div>
   );
 }
