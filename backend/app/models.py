@@ -212,3 +212,15 @@ class AppSettings(Base):
     backup_days = Column(Integer, nullable=False, default=7)
     backup_dir = Column(String(1000), default="")
     app_name = Column(String(255), default="МКД ПРО")
+","uri":"repo://nagibatorartem3000/LR_1-2/sha/210fed56b67211336af48d95225fde2e2ab2ddaa/contents/backend/app/models.py"},"type":"resource"}]}}
+
+
+class CalendarEvent(Base):
+    """Пользовательское событие в календаре."""
+    __tablename__ = "calendar_events"
+    id = Column(Integer, primary_key=True)
+    event_date = Column(Date, nullable=False)
+    title = Column(String(500), nullable=False)
+    note = Column(Text)
+    color = Column(String(32), nullable=False, default="amber")
+    created_at = Column(DateTime, default=datetime.utcnow)
