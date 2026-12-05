@@ -15,32 +15,73 @@ function HousePicker(props: { value: number | null; onChange: (v: string) => voi
   );
 }
 
+const REG_FIELDS: any = {
+  address: 'Адрес (для поиска дома)',
+  apartment: 'Номер квартиры *',
+  area: 'Площадь квартиры',
+  ownership_type: 'Вид собственности',
+  owner_number: 'Реестровый номер',
+};
+
 function RegistryImportModal(props: { houseId: string; open: boolean; onClose: () => void; onImported: (res: any) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<any>(null);
   const [rows, setRows] = useState<any[]>([]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [mapping, setMapping] = useState<any>({});
+  const [sample, setSample] = useState<any[]>([]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
-  function reset() { setFile(null); setPreview(null); setRows([]); setSelected(new Set()); setErr(''); }
+  function reset() {
+    setFile(null); setPreview(null); setRows([]); setSelected(new Set());
+    setMapping({}); setSample([]); setErr('');
+  }
 
-  async function loadPreview() {
+  function afterPreview(res: any) {
+    setPreview(res);
+    setRows(res.rows || []);
+    setSelected(new Set((res.rows || [])
+      .map((r: any, i: number) => (r.house_id && r.apartment ? i : -1))
+      .filter((i: number) => i >= 0)));
+    if (res.columns && Object.keys(res.columns).length) {
+      setMapping({
+        header_row: res.header_row,
+        address: res.columns.address ?? null,
+        apartment: res.columns.apartment ?? null,
+        area: res.columns.area ?? null,
+        ownership_type: res.columns.ownership_type ?? null,
+        owner_number: res.columns.owner_number ?? null,
+      });
+    } else if (res.needs_mapping) {
+      setSample(res.sample || []);
+      setMapping({ header_row: 0, address: null, apartment: null, area: null,
+        ownership_type: null, owner_number: null });
+    }
+  }
+
+  async function loadPreview(mappingOverride?: any) {
     setErr('');
     if (!file) { setErr('Выберите файл .xlsx'); return; }
     setBusy(true);
     try {
       const fd = new FormData();
       fd.append('file', file);
-      const res = await api.upload('/houses/registry/import/preview?house_id=' + props.houseId, fd);
-      setPreview(res);
-      setRows(res.rows || []);
-      // по умолчанию выбираем сопоставленные строки с квартирой
-      setSelected(new Set((res.rows || [])
-        .map((r: any, i: number) => (r.house_id && r.apartment ? i : -1))
-        .filter((i: number) => i >= 0)));
+      if (props.houseId) fd.append('house_id', props.houseId);
+      const m = mappingOverride !== undefined ? mappingOverride : mapping;
+      if (m && (m.apartment !== null && m.apartment !== undefined) && Object.keys(m).length) {
+        fd.append('mapping', JSON.stringify(m));
+      }
+      const res = await api.upload('/houses/registry/import/preview', fd);
+      afterPreview(res);
     } catch (e: any) { setErr(e.message); }
     setBusy(false);
+  }
+
+  function setCol(field: string, value: string) {
+    const next = { ...mapping, [field]: value === '' ? null : Number(value) };
+    setMapping(next);
+    loadPreview(next);
   }
 
   function toggleRow(i: number) {
@@ -74,18 +115,63 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
     <Modal open={props.open} title="Импорт реестра из Excel" onClose={() => { reset(); props.onClose(); }} wide>
       <div>
         <ErrorBanner message={err} />
-        {!preview ? (
+        {(!preview || preview.needs_mapping) ? (
           <div className="space-y-4">
             <p className="text-sm text-slate-500">
-              Загрузите Excel-файл (.xlsx) со столбцами: адрес, квартира, площадь,
-              вид собственности, номер свидетельства. Названия улиц могут быть полными
+              Загрузите Excel-файл (.xlsx). Программа попробует распознать столбцы сама,
+              а если не получится — вы укажете их вручную. Названия улиц могут быть полными
               («улица Ленина, дом 10») — программа сама сопоставит их с домами.
             </p>
             <input type="file" accept=".xlsx,.xlsm" className="input"
               onChange={(e) => setFile(e.target.files ? e.target.files[0] : null)} />
-            <button className="btn" disabled={busy || !file} onClick={loadPreview}>
+            <button className="btn" disabled={busy || !file} onClick={() => loadPreview()}>
               {busy ? 'Обработка…' : 'Проверить файл'}
             </button>
+            {preview && preview.needs_mapping && (
+              <div className="border-t border-slate-200 pt-4">
+                <h4 className="font-semibold text-sm mb-2">Шаг 2. Выберите столбцы из вашего файла</h4>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {Object.keys(REG_FIELDS).map((field) => (
+                    <div key={field}>
+                      <label className="label">{REG_FIELDS[field]}</label>
+                      <select className="input" value={mapping[field] === null || mapping[field] === undefined ? '' : mapping[field]}
+                        onChange={(e) => setCol(field, e.target.value)}>
+                        <option value="">— не выбран —</option>
+                        {(preview.headers && preview.headers.length
+                          ? preview.headers.map((h: string, i: number) => ({ h, i }))
+                          : Array.from({ length: preview.max_col || 0 }, (_, i) => ({ h: 'Столбец ' + (i + 1), i }))
+                        ).map((c: any) => (
+                          <option key={c.i} value={c.i}>{c.h || 'Столбец ' + (c.i + 1)}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+                <label className="label mt-3">Строка заголовков (номер строки в Excel, начиная с 1)</label>
+                <input type="number" min={1} className="input !w-40" value={(mapping.header_row ?? 0) + 1}
+                  onChange={(e) => setMapping({ ...mapping, header_row: Math.max(0, (parseInt(e.target.value) || 1) - 1) })} />
+                {sample.length > 0 && (
+                  <div className="mt-3 border border-slate-200 rounded-lg overflow-x-auto max-h-40">
+                    <table className="w-full text-xs">
+                      <tbody>
+                        {sample.map((row: any, ri: number) => (
+                          <tr key={ri} className={(mapping.header_row === ri) ? 'bg-blue-50 font-medium' : 'hover:bg-slate-50'}>
+                            <td className="px-2 py-1 text-slate-400 border-r border-slate-100">{ri + 1}</td>
+                            {row.map((cell: string, ci: number) => (
+                              <td key={ci} className="px-2 py-1 border-r border-slate-50 whitespace-nowrap">{cell}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <button className="btn mt-3" disabled={busy || mapping.apartment === null || mapping.apartment === undefined}
+                  onClick={() => loadPreview()}>
+                  {busy ? 'Обработка…' : 'Продолжить с выбранными столбцами'}
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-3">
