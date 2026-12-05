@@ -11,6 +11,7 @@ export default function MeetingDetail() {
   const [edit, setEdit] = useState(false);
   const [pay, setPay] = useState({ open: false, amount: '', paid_at: '', comment: '' });
   const [res, setRes] = useState({ open: false, result: 'success', result_note: '' });
+  const [newComment, setNewComment] = useState('');
   const nav = useNavigate();
 
   const load = useCallback(() => {
@@ -34,6 +35,26 @@ export default function MeetingDetail() {
       setPay({ open: false, amount: '', paid_at: '', comment: '' });
       load();
     } catch (e: any) { setErr(e.message); }
+  }
+
+  function removeMeeting() {
+    if (!confirmDialog('Удалить собрание? Если по нему есть платежи, удаление будет заблокировано.')) return;
+    api.del('/meetings/' + id).then(() => nav('/meetings')).catch((e) => setErr(e.message));
+  }
+
+  async function addComment() {
+    if (!newComment.trim()) return;
+    try {
+      await api.post('/meetings/' + id + '/comments', { text: newComment });
+      setNewComment('');
+      load();
+    } catch (e: any) { setErr(e.message); }
+  }
+
+  async function delComment(commentId: number) {
+    if (!confirmDialog('Удалить комментарий?')) return;
+    await api.del('/meetings/comments/' + commentId);
+    load();
   }
 
   async function saveResult() {
@@ -64,6 +85,7 @@ export default function MeetingDetail() {
           </button>
           <button className="btn-secondary" onClick={() => setEdit(true)}>✏️ Редактировать</button>
           <button className="btn-secondary" onClick={archive}>🗄 Архив</button>
+          <button className="btn-danger" onClick={removeMeeting}>🗑 Удалить</button>
         </div>
       </div>
 
@@ -75,7 +97,7 @@ export default function MeetingDetail() {
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between"><dt className="text-slate-400">Тип</dt><dd>{m.type_name || '—'}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-400">Дом</dt><dd><Link className="text-blue-600" to={'/houses/' + m.house_id}>{m.house_address}</Link></dd></div>
-            <div className="flex justify-between"><dt className="text-slate-400">УК (заказчик)</dt><dd>{m.company_name || '—'}</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-400">Заказчик</dt><dd>{m.company_name || '—'}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-400">Ответственный</dt><dd>{m.responsible_name || '—'}</dd></div>
           </dl>
           {m.comment && <p className="mt-3 text-sm text-slate-500">{m.comment}</p>}
@@ -139,6 +161,31 @@ export default function MeetingDetail() {
       </div>
 
       <Card>
+        <h3 className="font-semibold mb-3">Комментарии ({m.comments ? m.comments.length : 0})</h3>
+        <div className="flex gap-2 mb-4">
+          <input className="input" placeholder="Новый комментарий… (Enter — добавить)"
+            value={newComment}
+            onChange={(e) => setNewComment(e.target.value)}
+            onKeyDown={(e: any) => { if (e.key === 'Enter') addComment(); }} />
+          <button className="btn" onClick={addComment}>Добавить</button>
+        </div>
+        {m.comments && m.comments.length ? (
+          <ul className="space-y-2 text-sm">
+            {m.comments.map((c: any) => (
+              <li key={c.id} className="border-t border-slate-100 pt-2 flex items-start justify-between gap-3">
+                <div>
+                  <div>{c.text}</div>
+                  <div className="text-xs text-slate-400">{fmtDateTime(c.created)}{c.author ? ' · ' + c.author : ''}</div>
+                </div>
+                <button className="text-rose-500 text-xs hover:underline shrink-0"
+                  onClick={() => delComment(c.id)}>удалить</button>
+              </li>
+            ))}
+          </ul>
+        ) : <Empty text="Комментариев пока нет" />}
+      </Card>
+
+      <Card>
         <h3 className="font-semibold mb-3">История действий</h3>
         {m.logs && m.logs.length ? (
           <ul className="space-y-2 text-sm">
@@ -176,3 +223,4 @@ export default function MeetingDetail() {
     </div>
   );
 }
+","uri":"repo://nagibatorartem3000/LR_1-2/sha/c6700903807b92eba017499642e93f03e17a36b5/contents/frontend/src/pages/MeetingDetail.tsx"},"type":"resource"}]}}
