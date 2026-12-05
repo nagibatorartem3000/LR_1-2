@@ -63,13 +63,14 @@ export default function Houses() {
   const nav = useNavigate();
   const q = params.get('q') || '';
   const status = params.get('status') || '';
+  const registry = params.get('registry') || '';
   const page = parseInt(params.get('page') || '1');
 
   const load = useCallback(() => {
     setErr('');
-    api.get('/houses?q=' + encodeURIComponent(q) + '&status=' + status + '&page=' + page)
+    api.get('/houses?q=' + encodeURIComponent(q) + '&status=' + status + '&registry=' + registry + '&page=' + page)
       .then(setData).catch((e) => setErr(e.message));
-  }, [q, status, page]);
+  }, [q, status, registry, page]);
 
   useEffect(load, [load]);
 
@@ -91,23 +92,33 @@ export default function Houses() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="!p-4"><div className="text-2xl font-semibold">{data ? data.total : '…'}</div>
           <div className="text-xs text-slate-400">Всего домов</div></Card>
+        <Card className="!p-4"><div className="text-2xl font-semibold text-emerald-600">{data ? data.with_registry : '…'}</div>
+          <div className="text-xs text-slate-400">С реестром квартир</div></Card>
+        <Card className="!p-4"><div className="text-2xl font-semibold text-rose-500">{data ? data.without_registry : '…'}</div>
+          <div className="text-xs text-slate-400">Без реестра</div></Card>
       </div>
 
       <Card className="!p-0 overflow-x-auto">
         <div className="flex flex-wrap gap-2 p-4">
           <input className="input !w-64" placeholder="Поиск по адресу…" defaultValue={q}
-            onKeyDown={(e: any) => { if (e.key === 'Enter') setParams({ q: e.target.value, status }); }} />
+            onKeyDown={(e: any) => { if (e.key === 'Enter') setParams({ q: e.target.value, status, registry }); }} />
+          <select className="input !w-52" value={registry}
+            onChange={(e) => setParams({ q, status, registry: e.target.value })}>
+            <option value="">Реестр: все дома</option>
+            <option value="yes">✓ Есть реестр</option>
+            <option value="no">✗ Нет реестра</option>
+          </select>
           <select className="input !w-44" value={status}
-            onChange={(e) => setParams({ q, status: e.target.value })}>
+            onChange={(e) => setParams({ q, status: e.target.value, registry })}>
             <option value="">Все статусы</option>
             <option value="potential">Потенциальный</option>
             <option value="active">В работе</option>
             <option value="archived">Архивный</option>
           </select>
         </div>
-        <table className="w-full min-w-[720px]">
+        <table className="w-full min-w-[820px]">
           <thead><tr>
-            <th className="table-th">Адрес</th><th className="table-th">Способ управления</th>
+            <th className="table-th">Адрес</th><th className="table-th">Реестр</th><th className="table-th">Способ управления</th>
             <th className="table-th">Площадь</th><th className="table-th">Квартиры</th>
             <th className="table-th">Собраний</th><th className="table-th">Статус</th>
           </tr></thead>
@@ -116,6 +127,11 @@ export default function Houses() {
               <tr key={h.id} className="hover:bg-slate-50 cursor-pointer"
                   onClick={() => nav('/houses/' + h.id)}>
                 <td className="table-td font-medium text-blue-600">{h.address}</td>
+                <td className="table-td">
+                  {h.has_registry
+                    ? <span className="text-emerald-600 font-medium" title="Реестр квартир заполнен">✓ {h.registry_count} кв.</span>
+                    : <span className="text-rose-500 font-medium" title="Реестра нет">✗ нет</span>}
+                </td>
                 <td className="table-td">{h.management_type || '—'}</td>
                 <td className="table-td">{h.area ? h.area + ' м²' : '—'}</td>
                 <td className="table-td">{h.apartments || '—'}</td>
@@ -141,3 +157,4 @@ export default function Houses() {
     </div>
   );
 }
+","uri":"repo://nagibatorartem3000/LR_1-2/sha/f3079d240ffdc9a70f3886a2bd75c6d67c2f08ab/contents/frontend/src/pages/Houses.tsx"},"type":"resource"}]}}
