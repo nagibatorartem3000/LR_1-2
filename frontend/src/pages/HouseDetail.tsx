@@ -31,6 +31,7 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
   const [mapping, setMapping] = useState<any>({});
   const [sample, setSample] = useState<any[]>([]);
   const [stage, setStage] = useState<'file' | 'map' | 'preview'>('file');
+  const [multi, setMulti] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -77,6 +78,7 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
       if (m && (m.apartment !== null && m.apartment !== undefined) && Object.keys(m).length) {
         fd.append('mapping', JSON.stringify(m));
       }
+      if (multi) fd.append('multi', '1');
       const res = await api.upload('/houses/registry/import/preview', fd);
       // с явным сопоставлением идём сразу к предпросмотру,
       // автопроверка всегда открывает шаг выбора столбцов
@@ -155,6 +157,10 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
                     </div>
                   ))}
                 </div>
+                <label className="flex items-center gap-2 mt-3 text-sm">
+                  <input type="checkbox" checked={multi} onChange={(e) => setMulti(e.target.checked)} />
+                  В файле реестры нескольких домов идут подряд (адрес дома, затем его квартиры, потом следующий дом)
+                </label>
                 <label className="label mt-3">Строка заголовков (номер строки в Excel, начиная с 1)</label>
                 <input type="number" min={1} className="input !w-40" value={(mapping.header_row ?? 0) + 1}
                   onChange={(e) => setMapping({ ...mapping, header_row: Math.max(0, (parseInt(e.target.value) || 1) - 1) })} />
@@ -188,6 +194,29 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
               не сопоставлено: <b className="text-rose-600">{preview.unmatched}</b>.
               Проверьте дом у несопоставленных строк (можно выбрать вручную).
             </div>
+            {preview.multi && preview.blocks && (
+              <div className="border border-slate-200 rounded-lg p-3">
+                <h4 className="font-semibold text-sm mb-2">Дома в файле ({preview.blocks.length})</h4>
+                <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 text-xs">
+                  {preview.blocks.map((b: any, i: number) => (
+                    <div key={i} className="flex items-center justify-between gap-3 py-1">
+                      <span className="truncate">{b.excel_address}</span>
+                      <span className="shrink-0">
+                        {b.status === 'matched'
+                          ? <span className="text-emerald-600">{b.house_address} · {b.rows} кв.</span>
+                          : <span className="text-rose-500">дом не найден · {b.rows} кв.</span>}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {preview.blocks.some((b: any) => b.status === 'unmatched') && (
+                  <p className="mt-2 text-xs text-amber-600">
+                    У домов с пометкой «не найден» проверьте написание адреса в программе или добавьте дом,
+                    затем повторите импорт.
+                  </p>
+                )}
+              </div>
+            )}
             <div className="border border-slate-200 rounded-lg max-h-80 overflow-y-auto">
               <table className="w-full min-w-[640px] text-sm">
                 <thead className="sticky top-0 bg-white"><tr>
