@@ -119,6 +119,22 @@ def match_score(excel_addr, house_addr):
     return min(1.0, ratio + boost)
 
 
+def match_best(excel_addr, norm_houses):
+    """Быстрый поиск лучшего дома: сначала кандидаты с тем же номером дома."""
+    ta = addr_tokens(excel_addr)
+    if not ta:
+        return None, 0.0
+    candidates = [x for x in norm_houses if x["tokens"] & ta]
+    if not candidates:
+        candidates = norm_houses
+    best, best_score = None, 0.0
+    for x in candidates:
+        sc = match_score(excel_addr, x["address"])
+        if sc > best_score:
+            best, best_score = x["house"], sc
+    return best, best_score
+
+
 HEADER_MAP = {
     "address": ["адрес", "адрес объекта", "адрес мкд", "объект", "местоположение", "дом", "адрес дома"],
     "apartment": ["квартира", "кв", "номер квартиры", "помещение", "номер помещения"],
@@ -208,7 +224,9 @@ async def registry_import_preview(file: UploadFile = File(...),
                     "sample": sample, "max_col": max(len(r) for r in raw_rows[:50])}
 
     headers = [str(c).strip() if c is not None else "" for c in raw_rows[header_idx]]
-    houses = db.query(House).filter(House.status != "archived").all()
+    houses_db = db.query(House).filter(House.status != "archived").all()
+    norm_houses = [{"house": h, "address": h.address, "tokens": addr_tokens(h.address)}
+                   for h in houses_db]
     fixed_house = None
     if house_id:
         fixed_house = db.query(House).get(int(house_id))
@@ -236,10 +254,7 @@ async def registry_import_preview(file: UploadFile = File(...),
         if fixed_house:
             best, best_score = fixed_house, 1.0
         elif addr:
-            for h in houses:
-                sc = match_score(addr, h.address)
-                if sc > best_score:
-                    best, best_score = h, sc
+            best, best_score = match_best(addr, norm_houses)
         if best and best_score >= 0.5:
             matched += 1
             status = "matched"
