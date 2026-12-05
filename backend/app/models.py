@@ -23,11 +23,10 @@ class House(Base):
     external_id = Column(String(64))
     address = Column(String(500), nullable=False)
     company_id = Column(Integer, ForeignKey("management_companies.id"), nullable=True)
+    management_type = Column(String(64))  # способ управления: УК / ТСЖ / ЖСК / Непосредственное
     area = Column(Float)
     apartments = Column(Integer)
-    entrances = Column(Integer)
     floors = Column(Integer)
-    contact_person = Column(String(255))
     phone = Column(String(64))
     comment = Column(Text)
     status = Column(String(32), nullable=False, default="potential")
@@ -51,8 +50,8 @@ class ApartmentRegistry(Base):
     house_id = Column(Integer, ForeignKey("houses.id"), nullable=False)
     apartment = Column(String(64), nullable=False)
     area = Column(Float)
-    ownership_type = Column(String(128))   # вид собственности
-    owner_number = Column(String(128))     # номер свидетельства о собственности
+    ownership_type = Column(String(128))
+    owner_number = Column(String(128))
     created_at = Column(DateTime, default=datetime.utcnow)
 
     house = relationship("House", back_populates="registry")
@@ -61,11 +60,10 @@ class ApartmentRegistry(Base):
 
 
 class WorkType(Base):
-    """Вид работы с процентом вознаграждения от стоимости собрания."""
     __tablename__ = "work_types"
     id = Column(Integer, primary_key=True)
     name = Column(String(255), nullable=False)
-    percent = Column(Float, nullable=False, default=0)  # % от стоимости собрания
+    percent = Column(Float, nullable=False, default=0)
     comment = Column(Text)
 
 
@@ -73,7 +71,7 @@ class MeetingType(Base):
     __tablename__ = "meeting_types"
     id = Column(Integer, primary_key=True)
     name = Column(String(255), unique=True, nullable=False)
-    default_price_kopecks = Column(Integer, nullable=False, default=0)  # типовая стоимость
+    default_price_kopecks = Column(Integer, nullable=False, default=0)
 
 
 class Employee(Base):
@@ -107,7 +105,7 @@ class Meeting(Base):
     type_id = Column(Integer, ForeignKey("meeting_types.id"), nullable=True)
     meeting_date = Column(Date, nullable=False)
     meeting_time = Column(String(8))
-    gzhi_date = Column(Date)  # дата сдачи в ГЖИ
+    gzhi_date = Column(Date)
     company_id = Column(Integer, ForeignKey("management_companies.id"), nullable=True)
     cost_kopecks = Column(Integer, nullable=False, default=0)
     accrued_kopecks = Column(Integer, nullable=False, default=0)
@@ -175,7 +173,7 @@ class TaskReward(Base):
     task_id = Column(Integer, ForeignKey("tasks.id"), nullable=False)
     employee_id = Column(Integer, ForeignKey("employees.id"), nullable=False)
     amount_kopecks = Column(Integer, nullable=False, default=0)
-    paid = Column(Boolean, nullable=False, default=False)  # выплачено сотруднику
+    paid = Column(Boolean, nullable=False, default=False)
     awarded_at = Column(DateTime, default=datetime.utcnow)
 
     task = relationship("Task", back_populates="rewards")

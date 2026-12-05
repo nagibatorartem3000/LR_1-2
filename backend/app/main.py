@@ -27,11 +27,11 @@ app.include_router(works.router)
 app.include_router(import_xlsx.router)
 app.include_router(backup_router.router)
 
-# Мягкие миграции: новые колонки для уже существующих баз
 MIGRATIONS = [
     "ALTER TABLE meetings ADD COLUMN gzhi_date DATE",
     "ALTER TABLE meeting_types ADD COLUMN default_price_kopecks INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE task_rewards ADD COLUMN paid BOOLEAN NOT NULL DEFAULT 0",
+    "ALTER TABLE houses ADD COLUMN management_type VARCHAR(64)",
 ]
 
 
@@ -44,7 +44,7 @@ def on_startup():
                 conn.execute(text(sql))
                 conn.commit()
             except Exception:
-                pass  # колонка уже есть
+                pass
     db = SessionLocal()
     try:
         seed(db)
