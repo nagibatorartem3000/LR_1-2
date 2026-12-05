@@ -180,7 +180,6 @@ export default function Analytics() {
     </div>
   );
 }
-"
 
 
 function CompanyDebts() {
@@ -242,4 +241,3 @@ function EmployeeEarnings() {
     </div>
   );
 }
-"

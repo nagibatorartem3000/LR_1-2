@@ -366,4 +366,3 @@ def delete_meeting(meeting_id: int, db: Session = Depends(get_db)):
     log_activity(db, "meeting", meeting_id, "delete", "Удалено собрание №" + str(meeting_id))
     db.commit()
     return {"ok": True}
-"
