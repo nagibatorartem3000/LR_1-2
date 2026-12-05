@@ -168,12 +168,16 @@ def parse_xlsx(content: bytes):
 async def registry_import_preview(file: UploadFile = File(...),
                                   house_id: str = Form(""),
                                   mapping: str = Form(""),
+                                  multi: str = Form(""),
                                   db: Session = Depends(get_db)):
     """Предпросмотр импорта реестра: разбор Excel и сопоставление адресов с домами.
 
     mapping - JSON вида {"header_row": 0, "address": 0, "apartment": 1, "area": 2,
     "ownership_type": 3, "owner_number": 4} (индексы столбцов, null если не задан).
-    Если mapping не передан, столбцы определяются автоматически."""
+    Если mapping не передан, столбцы определяются автоматически.
+    multi=1 - в файле реестры нескольких домов идут подряд: строка с адресом
+    (без квартиры) начинает блок нового дома, строки с квартирами относятся
+    к текущему дому до следующей строки с адресом."""
     import json
     if not file.filename.lower().endswith((".xlsx", ".xlsm")):
         raise HTTPException(400, "Поддерживаются только файлы .xlsx")
@@ -230,17 +234,56 @@ async def registry_import_preview(file: UploadFile = File(...),
     fixed_house = None
     if house_id:
         fixed_house = db.query(House).get(int(house_id))
+    is_multi = multi in ("1", "true", "yes")
     rows = []
+    blocks = []
     matched = unmatched = 0
+    cur_house, cur_score, cur_addr, cur_count = None, 0.0, "", 0
+
+    def close_block():
+        if cur_addr:
+            blocks.append({"excel_address": cur_addr,
+                           "house_id": cur_house.id if cur_house else None,
+                           "house_address": cur_house.address if cur_house else "",
+                           "score": round(cur_score, 2),
+                           "status": "matched" if cur_house and cur_score >= 0.5 else "unmatched",
+                           "rows": cur_count})
+
+    row_no = header_idx
     for r in raw_rows[header_idx + 1:]:
+        row_no += 1
         def gv(ci):
             if ci is None or ci >= len(r) or r[ci] is None:
                 return ""
             return str(r[ci]).strip()
         addr = gv(cols["address"])
         apt = gv(cols["apartment"])
-        if not addr and not apt:
+
+        if is_multi and addr and not apt:
+            # строка-заголовок блока нового дома
+            close_block()
+            if fixed_house:
+                cur_house, cur_score = fixed_house, 1.0
+            else:
+                cur_house, cur_score = match_best(addr, norm_houses)
+            cur_addr, cur_count = addr, 0
             continue
+
+        if not apt and not addr:
+            continue
+        if is_multi and cur_house is None and not addr:
+            # квартиры до первого блока — пропускаем
+            continue
+
+        if is_multi:
+            house, score = cur_house, cur_score
+        else:
+            house, score = None, 0.0
+            if fixed_house:
+                house, score = fixed_house, 1.0
+            elif addr:
+                house, score = match_best(addr, norm_houses)
+
         area = None
         av = gv(cols["area"])
         if av:
@@ -250,24 +293,23 @@ async def registry_import_preview(file: UploadFile = File(...),
                 area = None
         own = gv(cols["ownership_type"])
         onum = gv(cols["owner_number"])
-        best, best_score = None, 0.0
-        if fixed_house:
-            best, best_score = fixed_house, 1.0
-        elif addr:
-            best, best_score = match_best(addr, norm_houses)
-        if best and best_score >= 0.5:
+        if house and score >= 0.5:
             matched += 1
             status = "matched"
         else:
             unmatched += 1
             status = "unmatched"
-        rows.append({"row": len(rows) + 1, "excel_address": addr, "apartment": apt,
+        rows.append({"row": len(rows) + 1, "excel_address": addr or cur_addr, "apartment": apt,
                      "area": area, "ownership_type": own, "owner_number": onum,
-                     "house_id": best.id if best else None,
-                     "house_address": best.address if best else "",
-                     "score": round(best_score, 2), "status": status})
+                     "house_id": house.id if house else None,
+                     "house_address": house.address if house else "",
+                     "score": round(score, 2), "status": status})
+        if is_multi:
+            cur_count += 1
+    close_block()
     return {"headers": headers, "header_row": header_idx, "columns": cols, "total": len(rows),
             "matched": matched, "unmatched": unmatched, "rows": rows,
+            "blocks": blocks, "multi": is_multi,
             "needs_mapping": False, "sample": [], "max_col": max(len(r) for r in raw_rows[:50])}
 
 
