@@ -1,4 +1,4 @@
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_
@@ -19,6 +19,23 @@ def _opt_int(v):
         return int(v) if v not in (None, "") else None
     except (ValueError, TypeError):
         return None
+
+
+def check_time_30(time_str):
+    """Время собрания должно быть кратно 30 минутам."""
+    if not time_str:
+        return
+    try:
+        parts = str(time_str).split(":")
+        minutes = int(parts[0]) * 60 + int(parts[1])
+    except (ValueError, IndexError):
+        raise HTTPException(400, "Некорректное время: " + str(time_str))
+    if minutes % 30 != 0:
+        raise HTTPException(400, "Время собрания должно быть кратно 30 минутам (например 18:00 или 18:30)")
+
+
+def time_str(minutes):
+    return "%02d:%02d" % (minutes // 60, minutes % 60)
 
 
 def meeting_dict(m: Meeting):
@@ -91,13 +108,14 @@ def create_meeting(payload: dict = Body(...), db: Session = Depends(get_db)):
     house = db.query(House).get(int(payload.get("house_id") or 0))
     if not house:
         raise HTTPException(400, "Обязательное поле не заполнено или не найдено: Дом")
+    check_time_30(payload.get("time"))
     mdate = parse_date(require(payload, "date", "Дата проведения"))
     m = Meeting(title=(payload.get("title") or "").strip() or "Собрание: " + house.address,
                 house_id=house.id, meeting_date=mdate,
                 meeting_time=payload.get("time") or None,
                 gzhi_date=parse_date(payload.get("gzhi_date")) if payload.get("gzhi_date") else None,
                 type_id=int(payload["type_id"]) if payload.get("type_id") else None,
-                company_id=house.company_id,
+                company_id=int(payload["company_id"]) if payload.get("company_id") else house.company_id,
                 cost_kopecks=rub_to_kop(payload.get("cost")),
                 accrued_kopecks=rub_to_kop(payload.get("cost")),
                 comment=payload.get("comment") or None,
@@ -114,6 +132,65 @@ def create_meeting(payload: dict = Body(...), db: Session = Depends(get_db)):
     db.commit()
     db.refresh(m)
     return meeting_dict(m)
+
+
+@router.post("/bulk")
+def bulk_create(payload: dict = Body(...), db: Session = Depends(get_db)):
+    """Массовое создание типовых собраний.
+
+    house_ids - список домов; время назначается автоматически шагом 30 минут,
+    начиная с start_time (например 18:00, 18:30, 19:00...).
+    Если время выходит за 23:59, остаток переносится на следующий день с того же начала.
+    """
+    house_ids = payload.get("house_ids") or []
+    if not house_ids:
+        raise HTTPException(400, "Не выбран ни один дом")
+    mdate = parse_date(require(payload, "date", "Дата проведения"))
+    start_time = str(payload.get("start_time") or "").strip()
+    check_time_30(start_time)
+    try:
+        parts = start_time.split(":")
+        cur_minutes = int(parts[0]) * 60 + int(parts[1])
+    except (ValueError, IndexError):
+        raise HTTPException(400, "Некорректное время начала")
+    step = 30
+    cur_date = mdate
+    type_id = int(payload["type_id"]) if payload.get("type_id") else None
+    mtype = db.query(MeetingType).get(type_id) if type_id else None
+    company_id = int(payload["company_id"]) if payload.get("company_id") else None
+    employee_ids = payload.get("employee_ids") or []
+    responsible_id = int(payload["responsible_id"]) if payload.get("responsible_id") else None
+    cost_kop = rub_to_kop(payload.get("cost")) if payload.get("cost") not in (None, "", 0) else \
+        (mtype.default_price_kopecks if mtype else 0)
+    created = []
+    for hid in house_ids:
+        house = db.query(House).get(int(hid))
+        if not house:
+            continue
+        if cur_minutes >= 24 * 60:
+            cur_date = cur_date + timedelta(days=1)
+            cur_minutes = int(parts[0]) * 60 + int(parts[1])
+        m = Meeting(title=(payload.get("title_prefix") or "Собрание") + ": " + house.address,
+                    house_id=house.id, meeting_date=cur_date,
+                    meeting_time=time_str(cur_minutes),
+                    gzhi_date=parse_date(payload.get("gzhi_date")) if payload.get("gzhi_date") else None,
+                    type_id=type_id, company_id=company_id or house.company_id,
+                    cost_kopecks=cost_kop, accrued_kopecks=cost_kop,
+                    comment=payload.get("comment") or None,
+                    responsible_id=responsible_id,
+                    status=payload.get("status") or "scheduled")
+        db.add(m)
+        db.flush()
+        for eid in employee_ids:
+            db.add(MeetingEmployee(meeting_id=m.id, employee_id=int(eid), role=""))
+        log_activity(db, "meeting", m.id, "create",
+                     "Массово создано собрание №" + str(m.id) + ": " + m.title +
+                     " (" + str(cur_date) + " " + time_str(cur_minutes) + ")", payload.get("_user"))
+        created.append({"id": m.id, "house_id": house.id, "address": house.address,
+                        "date": cur_date.isoformat(), "time": time_str(cur_minutes)})
+        cur_minutes += step
+    db.commit()
+    return {"created": len(created), "items": created}
 
 
 @router.get("/{meeting_id}")
@@ -145,7 +222,9 @@ def update_meeting(meeting_id: int, payload: dict = Body(...), db: Session = Dep
     changes = []
     if "house_id" in payload and payload["house_id"] and int(payload["house_id"]) != m.house_id:
         m.house_id = int(payload["house_id"]); changes.append("дом")
-        h = db.query(House).get(m.house_id); m.company_id = h.company_id if h else None
+        h = db.query(House).get(m.house_id)
+        if "company_id" not in payload or not payload.get("company_id"):
+            m.company_id = h.company_id if h else None
     if "date" in payload and payload["date"]:
         nd = parse_date(payload["date"])
         if nd != m.meeting_date:
@@ -156,11 +235,17 @@ def update_meeting(meeting_id: int, payload: dict = Body(...), db: Session = Dep
             m.gzhi_date = nd
             changes.append("дата ГЖИ: " + (nd.isoformat() if nd else "очищена"))
     if "time" in payload:
+        check_time_30(payload["time"])
         m.meeting_time = payload["time"] or None
     if "title" in payload:
         m.title = payload["title"]
     if "type_id" in payload:
         m.type_id = int(payload["type_id"]) if payload["type_id"] else None
+    if "company_id" in payload:
+        cid = int(payload["company_id"]) if payload["company_id"] else None
+        if cid != m.company_id:
+            changes.append("заказчик (УК) изменён")
+            m.company_id = cid
     if "cost" in payload:
         kop = rub_to_kop(payload.get("cost"))
         if kop != m.cost_kopecks:
@@ -203,7 +288,7 @@ def set_result(meeting_id: int, payload: dict = Body(...), db: Session = Depends
         m.status = "completed"
     log_activity(db, "meeting", m.id, "result",
                  "Собрание №" + str(m.id) + ": зафиксирован результат '" + VALID_RESULT[result]
-                 + "'" + ((". Пояснение: " + m.result_note) if m.result_note else ""),
+                 + "'" + ((" Пояснение: " + m.result_note) if m.result_note else ""),
                  payload.get("_user"))
     db.commit()
     return meeting_dict(m)
