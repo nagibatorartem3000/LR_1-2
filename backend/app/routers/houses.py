@@ -1,20 +1,22 @@
 from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, func
+from sqlalchemy import or_
 from ..database import get_db
-from ..models import House, ManagementCompany, Meeting, Task, ActivityLog, MeetingEmployee, Payment
-from ..utils import log_activity, require, parse_date
+from ..models import House, ManagementCompany, Meeting, Task, ActivityLog
+from ..utils import log_activity, require
 
 router = APIRouter(prefix="/api/houses", tags=["houses"])
 
-HOUSE_FIELDS = ["external_id", "address", "area", "apartments", "entrances", "floors",
-                "contact_person", "phone", "comment", "status"]
+HOUSE_FIELDS = ["external_id", "address", "area", "apartments", "floors",
+                "management_type", "phone", "comment", "status"]
 
 VALID_STATUS = {"potential": "Потенциальный", "active": "В работе", "archived": "Архивный"}
 
+MANAGEMENT_TYPES = ["УК", "ТСЖ", "ЖСК", "Непосредственное управление"]
+
 
 def company_from_payload(db: Session, payload: dict):
-    """Создаёт или находит УК по имени; возвращает id или None."""
+    """Создаёт или находит УК по имени; возвращает id или None (совместимость со старыми формами)."""
     name = (payload.get("company_name") or "").strip()
     if name:
         c = db.query(ManagementCompany).filter(ManagementCompany.name == name).first()
@@ -31,8 +33,9 @@ def house_dict(h: House):
         "id": h.id, "external_id": h.external_id, "address": h.address,
         "company_id": h.company_id,
         "company_name": h.company.name if h.company else "",
-        "area": h.area, "apartments": h.apartments, "entrances": h.entrances,
-        "floors": h.floors, "contact_person": h.contact_person, "phone": h.phone,
+        "management_type": h.management_type or "",
+        "area": h.area, "apartments": h.apartments,
+        "floors": h.floors, "phone": h.phone,
         "comment": h.comment, "status": h.status,
         "created_at": h.created_at.isoformat() if h.created_at else None,
     }
@@ -44,7 +47,7 @@ def list_houses(q: str = "", status: str = "", page: int = 1, per_page: int = 20
     query = db.query(House)
     if q:
         like = "%" + q + "%"
-        query = query.filter(or_(House.address.ilike(like), House.contact_person.ilike(like)))
+        query = query.filter(or_(House.address.ilike(like), House.phone.ilike(like)))
     if status:
         query = query.filter(House.status == status)
     total = query.count()
@@ -55,6 +58,11 @@ def list_houses(q: str = "", status: str = "", page: int = 1, per_page: int = 20
         d["meetings_count"] = db.query(Meeting).filter(Meeting.house_id == h.id).count()
         items.append(d)
     return {"total": total, "page": page, "per_page": per_page, "items": items}
+
+
+@router.get("/meta/management-types")
+def management_types():
+    return {"items": MANAGEMENT_TYPES}
 
 
 @router.post("")
@@ -90,7 +98,6 @@ def house_detail(house_id: int, db: Session = Depends(get_db)):
             .order_by(ActivityLog.created_at.desc()).limit(50).all())
     accrued = sum(m.cost_kopecks for m in meetings)
     received = sum(p.amount_kopecks for m in meetings for p in m.payments)
-    emp_ids = {l.employee_id for l in db.query(MeetingEmployee).join(Meeting).filter(Meeting.house_id == h.id).all()}
     return {
         "house": house_dict(h),
         "meetings": [{"id": m.id, "title": m.title, "date": m.meeting_date.isoformat(),
@@ -101,7 +108,6 @@ def house_detail(house_id: int, db: Session = Depends(get_db)):
                    "reward": t.reward_kopecks / 100} for t in tasks],
         "finance": {"accrued": accrued / 100, "received": received / 100,
                     "debt": (accrued - received) / 100},
-        "employees_count": len(emp_ids),
         "logs": [{"id": l.id, "action": l.action, "description": l.description,
                   "user": l.user_name, "created": l.created_at.isoformat()} for l in logs],
     }
@@ -119,9 +125,16 @@ def update_house(house_id: int, payload: dict = Body(...), db: Session = Depends
     if "company_name" in payload:
         new_cid = company_from_payload(db, payload)
         if new_cid != h.company_id:
-            changes.append("УК изменена")
+            changes.append("заказчик (УК) изменён")
             h.company_id = new_cid
+    if "management_type" in payload:
+        new_mt = payload["management_type"] or None
+        if new_mt != h.management_type:
+            changes.append("способ управления: " + str(h.management_type) + " -> " + str(new_mt))
+            h.management_type = new_mt
     for f in HOUSE_FIELDS:
+        if f == "management_type":
+            continue
         if f in payload:
             old = getattr(h, f, None)
             new = payload[f]

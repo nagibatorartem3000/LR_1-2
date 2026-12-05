@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 
 from .database import Base, engine, SessionLocal
+from .routers import registry
 from .routers import (houses, meetings, employees, tasks, payments,
                       dashboard, core, import_xlsx, backup_router, works)
 from .services.seed import seed
@@ -16,6 +17,9 @@ app = FastAPI(title="МКД ПРО — CRM собраний МКД")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
                    allow_headers=["*"])
 
+# Реестр квартир подключаем ДО общего роутера домов,
+# чтобы пути /api/houses/registry/... не перехватывались /api/houses/{house_id}
+app.include_router(registry.router)
 app.include_router(houses.router)
 app.include_router(meetings.router)
 app.include_router(employees.router)
