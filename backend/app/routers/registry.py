@@ -1,7 +1,7 @@
 import re
 import io
 import difflib
-from fastapi import APIRouter, Depends, HTTPException, Body, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, Body, UploadFile, File, Query, Form
 from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import House, ApartmentRegistry
