@@ -8,7 +8,7 @@ const NAV = [
   { to: '/meetings', icon: '📋', label: 'Собрания' },
   { to: '/tasks', icon: '✅', label: 'Задачи' },
   { to: '/employees', icon: '👥', label: 'Сотрудники' },
-  { to: '/companies', icon: '🏦', label: 'УК' },
+  { to: '/companies', icon: '🏦', label: 'Заказчики' },
   { to: '/works', icon: '🔧', label: 'Виды работ' },
   { to: '/settings', icon: '⚙️', label: 'Настройки' }
 ];
@@ -76,3 +76,4 @@ export default function Layout(props: { children: any }) {
     </div>
   );
 }
+","uri":"repo://nagibatorartem3000/LR_1-2/sha/cb08c290129bf73fca5ee349697d110a070ddd8f/contents/frontend/src/Layout.tsx"},"type":"resource"}]}}
