@@ -19,10 +19,11 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<any>(null);
   const [rows, setRows] = useState<any[]>([]);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
-  function reset() { setFile(null); setPreview(null); setRows([]); setErr(''); }
+  function reset() { setFile(null); setPreview(null); setRows([]); setSelected(new Set()); setErr(''); }
 
   async function loadPreview() {
     setErr('');
@@ -34,8 +35,22 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
       const res = await api.upload('/houses/registry/import/preview?house_id=' + props.houseId, fd);
       setPreview(res);
       setRows(res.rows || []);
+      // по умолчанию выбираем сопоставленные строки с квартирой
+      setSelected(new Set((res.rows || [])
+        .map((r: any, i: number) => (r.house_id && r.apartment ? i : -1))
+        .filter((i: number) => i >= 0)));
     } catch (e: any) { setErr(e.message); }
     setBusy(false);
+  }
+
+  function toggleRow(i: number) {
+    const s = new Set(selected);
+    if (s.has(i)) s.delete(i); else s.add(i);
+    setSelected(s);
+  }
+  function toggleAll() {
+    if (selected.size === rows.length) setSelected(new Set());
+    else setSelected(new Set(rows.map((_, i) => i)));
   }
 
   function setRowHouse(i: number, houseId: string) {
@@ -44,7 +59,7 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
 
   async function apply() {
     setErr('');
-    const toImport = rows.filter((r) => r.house_id && r.apartment);
+    const toImport = rows.filter((r, i) => selected.has(i) && r.house_id && r.apartment);
     if (!toImport.length) { setErr('Нет строк, привязанных к дому. Укажите дом для строк вручную.'); return; }
     setBusy(true);
     try {
@@ -82,13 +97,20 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
             <div className="border border-slate-200 rounded-lg max-h-80 overflow-y-auto">
               <table className="w-full min-w-[640px] text-sm">
                 <thead className="sticky top-0 bg-white"><tr>
+                  <th className="table-th !w-10">
+                    <input type="checkbox" checked={selected.size === rows.length && rows.length > 0}
+                      onChange={toggleAll} title="Выбрать все / снять все" />
+                  </th>
                   <th className="table-th">Стр.</th><th className="table-th">Адрес из файла</th>
                   <th className="table-th">Кв.</th><th className="table-th">Площадь</th>
                   <th className="table-th">Дом</th><th className="table-th">Совпадение</th>
                 </tr></thead>
                 <tbody>
                   {rows.map((r, i) => (
-                    <tr key={i} className={r.status === 'unmatched' ? 'bg-rose-50' : ''}>
+                    <tr key={i} className={r.status === 'unmatched' ? 'bg-rose-50' : (selected.has(i) ? 'bg-blue-50/50' : '')}>
+                      <td className="table-td">
+                        <input type="checkbox" checked={selected.has(i)} onChange={() => toggleRow(i)} />
+                      </td>
                       <td className="table-td text-slate-400">{r.row}</td>
                       <td className="table-td">{r.excel_address || '—'}</td>
                       <td className="table-td">{r.apartment}</td>
@@ -108,8 +130,8 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
             </div>
             <div className="flex justify-end gap-2">
               <button className="btn-secondary" onClick={() => { reset(); }}>Другой файл</button>
-              <button className="btn" disabled={busy} onClick={apply}>
-                {busy ? 'Импорт…' : 'Импортировать подтверждённые строки'}
+              <button className="btn" disabled={busy || selected.size === 0} onClick={apply}>
+                {busy ? 'Импорт…' : 'Импортировать выбранные (' + selected.size + ')'}
               </button>
             </div>
           </div>
