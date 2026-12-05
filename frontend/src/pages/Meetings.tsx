@@ -55,7 +55,7 @@ export function MeetingForm(props: { initial?: any; onSaved: () => void }) {
             {houses.map((h: any) => <option key={h.id} value={h.id}>{h.address}</option>)}
           </select>
         </Field>
-        <Field label="Заказчик (УК)">
+        <Field label="Заказчик">
           <select className="input" value={f.company_id || ''} onChange={set('company_id')}>
             <option value="">— УК дома —</option>
             {companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -175,7 +175,7 @@ function BulkMeetingModal(props: { open: boolean; onClose: () => void; onSaved: 
               {types.map((t: any) => <option key={t.id} value={t.id}>{t.name}{t.default_price ? ' · ' + t.default_price + ' ₽' : ''}</option>)}
             </select>
           </Field>
-          <Field label="Заказчик (УК)">
+          <Field label="Заказчик">
             <select className="input" value={f.company_id}
               onChange={(e) => setF({ ...f, company_id: e.target.value })}>
               <option value="">— УК дома —</option>
@@ -336,3 +336,4 @@ export default function Meetings() {
     </div>
   );
 }
+","uri":"repo://nagibatorartem3000/LR_1-2/sha/368f53ce715fdfdc44eaec8cae41a6a3ce4a5fb0/contents/frontend/src/pages/Meetings.tsx"},"type":"resource"}]}}

@@ -25,6 +25,11 @@ export default function Companies() {
     catch (e: any) { setErr(e.message); }
   }
 
+  function removeCompany(c: any) {
+    if (!confirmDialog('Удалить заказчика «' + c.name + '»? Если с ним связаны дома, удаление будет заблокировано.')) return;
+    api.del('/companies/' + c.id).then(load).catch((e) => setErr(e.message));
+  }
+
   async function openDetail(id: number) {
     try { setDetail(await api.get('/companies/' + id)); } catch (e: any) { setErr(e.message); }
   }
@@ -48,10 +53,10 @@ export default function Companies() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">УК — заказчики</h1>
-          <p className="text-sm text-slate-400">Справочник управляющих компаний и расчёты по ним</p>
+          <h1 className="text-2xl font-semibold">Заказчики</h1>
+          <p className="text-sm text-slate-400">Справочник заказчиков (управляющих компаний) и расчёты по ним</p>
         </div>
-        <button className="btn" onClick={() => setOpen(true)}>+ Добавить УК</button>
+        <button className="btn" onClick={() => setOpen(true)}>+ Добавить заказчика</button>
       </div>
       <ErrorBanner message={err} />
 
@@ -61,7 +66,7 @@ export default function Companies() {
             <th className="table-th">Название</th><th className="table-th">Контакт</th>
             <th className="table-th">Домов</th><th className="table-th">Собраний</th>
             <th className="table-th">Начислено</th><th className="table-th">Получено</th>
-            <th className="table-th">Долг</th>
+            <th className="table-th">Долг</th><th className="table-th"></th>
           </tr></thead>
           <tbody>
             {data && data.items.map((c: any) => (
@@ -73,15 +78,19 @@ export default function Companies() {
                 <td className="table-td">{fmtMoney(c.accrued)}</td>
                 <td className="table-td text-emerald-600">{fmtMoney(c.received)}</td>
                 <td className={'table-td ' + (c.debt > 0 ? 'text-rose-600 font-medium' : 'text-slate-400')}>{fmtMoney(c.debt)}</td>
+                <td className="table-td text-right">
+                  <button className="text-rose-500 text-xs hover:underline"
+                    onClick={(e) => { e.stopPropagation(); removeCompany(c); }}>удалить</button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {data && data.items.length === 0 && <Empty text="УК пока нет" />}
+        {data && data.items.length === 0 && <Empty text="Заказчиков пока нет" />}
       </Card>
 
       {/* Карточка УК */}
-      <Modal open={!!detail} title={detail ? 'УК: ' + detail.company.name : ''} onClose={() => { setDetail(null); setPay(null); setPayResult(null); }} wide>
+      <Modal open={!!detail} title={detail ? 'Заказчик: ' + detail.company.name : ''} onClose={() => { setDetail(null); setPay(null); setPayResult(null); }} wide>
         {detail && (
           <div className="space-y-4">
             <div className="grid sm:grid-cols-3 gap-3">
@@ -95,7 +104,7 @@ export default function Companies() {
               {detail.company.email && <div>Email: {detail.company.email}</div>}
             </div>
             <button className="btn" onClick={() => setPay({ amount: '', paid_at: '', allow_partial: false })}>
-              💰 Внести поступление от УК (списание по старым собраниям)
+              💰 Внести поступление от заказчика (списание по старым собраниям)
             </button>
 
             {pay && !payResult && (
@@ -146,7 +155,7 @@ export default function Companies() {
             )}
 
             <div>
-              <h4 className="font-semibold text-sm mb-2">Собрания УК</h4>
+              <h4 className="font-semibold text-sm mb-2">Собрания заказчика</h4>
               <table className="w-full text-sm">
                 <thead><tr><th className="table-th">Дата</th><th className="table-th">Дом</th><th className="table-th">Стоимость</th>
                   <th className="table-th">Оплачено</th><th className="table-th">Долг</th><th className="table-th">ГЖИ</th></tr></thead>
@@ -169,7 +178,7 @@ export default function Companies() {
         )}
       </Modal>
 
-      <Modal open={open} title="Добавить УК" onClose={() => setOpen(false)}>
+      <Modal open={open} title="Добавить заказчика" onClose={() => setOpen(false)}>
         <div className="grid sm:grid-cols-2 gap-4">
           <Field label="Название *"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
           <Field label="Контактное лицо"><input className="input" value={f.contact_person} onChange={(e) => setF({ ...f, contact_person: e.target.value })} /></Field>
@@ -181,3 +190,4 @@ export default function Companies() {
     </div>
   );
 }
+","uri":"repo://nagibatorartem3000/LR_1-2/sha/368f53ce715fdfdc44eaec8cae41a6a3ce4a5fb0/contents/frontend/src/pages/Companies.tsx"},"type":"resource"}]}}

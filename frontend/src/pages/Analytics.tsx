@@ -151,7 +151,7 @@ export default function Analytics() {
         </Card>
 
         <Card>
-          <h3 className="font-semibold mb-4">Долги по заказчикам (УК)</h3>
+          <h3 className="font-semibold mb-4">Долги по заказчикам</h3>
           <CompanyDebts />
         </Card>
 
@@ -242,3 +242,4 @@ function EmployeeEarnings() {
     </div>
   );
 }
+","uri":"repo://nagibatorartem3000/LR_1-2/sha/368f53ce715fdfdc44eaec8cae41a6a3ce4a5fb0/contents/frontend/src/pages/Analytics.tsx"},"type":"resource"}]}}

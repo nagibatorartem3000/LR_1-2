@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, fmtMoney } from '../api';
-import { Card, Modal, Field, ErrorBanner, Empty } from '../ui';
+import { Card, Modal, Field, ErrorBanner, Empty, confirmDialog } from '../ui';
 
 const EMPTY = { full_name: '', phone: '', position: '', comment: '', active: true };
 
@@ -16,6 +16,11 @@ export default function Employees() {
     api.get('/employees').then(setData).catch((e) => setErr(e.message));
   }, []);
   useEffect(load, [load]);
+
+  function removeEmployee(e: any) {
+    if (!confirmDialog('Удалить сотрудника «' + e.full_name + '»? Если у него есть история работы, он будет помечен неактивным.')) return;
+    api.del('/employees/' + e.id).then(load).catch((err) => setErr(err.message));
+  }
 
   async function save() {
     setErr('');
@@ -39,7 +44,7 @@ export default function Employees() {
           <thead><tr>
             <th className="table-th">ФИО</th><th className="table-th">Телефон</th><th className="table-th">Должность</th>
             <th className="table-th">Собраний</th><th className="table-th">Задач выполнено</th>
-            <th className="table-th">Вознаграждение</th><th className="table-th">Статус</th>
+            <th className="table-th">Вознаграждение</th><th className="table-th">Статус</th><th className="table-th"></th>
           </tr></thead>
           <tbody>
             {data && data.items.map((e: any) => (
@@ -53,6 +58,10 @@ export default function Employees() {
                 <td className="table-td">
                   <span className={'badge ' + (e.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500')}>
                     {e.active ? 'Активен' : 'Неактивен'}</span>
+                </td>
+                <td className="table-td text-right">
+                  <button className="text-rose-500 text-xs hover:underline"
+                    onClick={(ev) => { ev.stopPropagation(); removeEmployee(e); }}>удалить</button>
                 </td>
               </tr>
             ))}
@@ -73,3 +82,4 @@ export default function Employees() {
     </div>
   );
 }
+","uri":"repo://nagibatorartem3000/LR_1-2/sha/368f53ce715fdfdc44eaec8cae41a6a3ce4a5fb0/contents/frontend/src/pages/Employees.tsx"},"type":"resource"}]}}

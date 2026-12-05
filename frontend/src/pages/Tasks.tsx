@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { api, fmtMoney, fmtDate } from '../api';
-import { Card, Modal, Badge, Field, ErrorBanner, Empty, StatCard } from '../ui';
+import { Card, Modal, Badge, Field, ErrorBanner, Empty, StatCard, confirmDialog } from '../ui';
 
 const STATUSES = ['not_started', 'in_work', 'waiting', 'completed', 'canceled'];
 const STATUS_NAMES: any = { not_started: 'Не начата', in_work: 'В работе', waiting: 'Ожидает',
@@ -100,6 +100,11 @@ export default function Tasks() {
   const items = data ? data.items : [];
   const doneCount = items.filter((t: any) => t.status === 'completed').length;
 
+  function removeTask(t: any) {
+    if (!confirmDialog('Удалить задачу «' + t.title + '»?')) return;
+    api.del('/tasks/' + t.id).then(load).catch((e) => setErr(e.message));
+  }
+
   function complete(t: any) {
     if (!window.confirm('Отметить задачу как выполненную? Будет начислено вознаграждение ' + fmtMoney(t.reward) + '.')) return;
     api.post('/tasks/' + t.id + '/complete', {}).then(load).catch((e) => setErr(e.message));
@@ -158,9 +163,12 @@ export default function Tasks() {
                 <td className="table-td">{fmtMoney(t.reward)}</td>
                 <td className="table-td"><Badge kind="task" value={t.status} /></td>
                 <td className="table-td">
-                  {t.status !== 'completed' && t.status !== 'canceled' && (
-                    <button className="btn-secondary !py-1 !px-3 text-xs" onClick={() => complete(t)}>Выполнить</button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {t.status !== 'completed' && t.status !== 'canceled' && (
+                      <button className="btn-secondary !py-1 !px-3 text-xs" onClick={() => complete(t)}>Выполнить</button>
+                    )}
+                    <button className="text-rose-500 text-xs hover:underline" onClick={() => removeTask(t)}>удалить</button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -175,3 +183,4 @@ export default function Tasks() {
     </div>
   );
 }
+","uri":"repo://nagibatorartem3000/LR_1-2/sha/368f53ce715fdfdc44eaec8cae41a6a3ce4a5fb0/contents/frontend/src/pages/Tasks.tsx"},"type":"resource"}]}}
