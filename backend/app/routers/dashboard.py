@@ -1,10 +1,10 @@
 from datetime import date, datetime, timedelta
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import (Meeting, House, Task, Employee, Payment, TaskReward,
-                      ActivityLog, ManagementCompany, MeetingEmployee)
-from ..utils import get_settings
+                      ActivityLog, ManagementCompany, MeetingEmployee, CalendarEvent)
+from ..utils import get_settings, log_activity
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -37,10 +37,65 @@ def add_business_days(d: date, n: int) -> date:
     return cur
 
 
+# ---------- Пользовательские события календаря ----------
+
+@router.get("/events")
+def list_events(month: str = "", db: Session = Depends(get_db)):
+    q = db.query(CalendarEvent)
+    if month and len(month) == 7:
+        y, m = int(month[:4]), int(month[5:7])
+        first = date(y, m, 1)
+        nxt = date(y + (1 if m == 12 else 0), 1 if m == 12 else m + 1, 1)
+        q = q.filter(CalendarEvent.event_date >= first, CalendarEvent.event_date < nxt)
+    rows = q.order_by(CalendarEvent.event_date).all()
+    return {"items": [{"id": e.id, "date": e.event_date.isoformat(), "title": e.title,
+                       "note": e.note, "color": e.color} for e in rows]}
+
+
+@router.post("/events")
+def create_event(payload: dict = Body(...), db: Session = Depends(get_db)):
+    d = payload.get("date")
+    title = (payload.get("title") or "").strip()
+    if not d:
+        raise HTTPException(400, "Укажите дату события")
+    try:
+        event_date = datetime.strptime(d, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(400, "Некорректная дата")
+    if not title:
+        raise HTTPException(400, "Укажите название события")
+    e = CalendarEvent(event_date=event_date, title=title,
+                      note=(payload.get("note") or "").strip() or None,
+                      color=payload.get("color") or "amber")
+    db.add(e)
+    db.flush()
+    log_activity(db, "calendar_event", e.id, "create",
+                 "Добавлено событие календаря: " + title + " (" + d + ")",
+                 payload.get("_user"))
+    db.commit()
+    return {"id": e.id, "date": e.event_date.isoformat(), "title": e.title,
+            "note": e.note, "color": e.color}
+
+
+@router.delete("/events/{event_id}")
+def delete_event(event_id: int, db: Session = Depends(get_db)):
+    e = db.query(CalendarEvent).get(event_id)
+    if not e:
+        raise HTTPException(404, "Событие не найдено")
+    log_activity(db, "calendar_event", e.id, "delete",
+                 "Удалено событие календаря: " + e.title)
+    db.delete(e)
+    db.commit()
+    return {"ok": True}
+
+
+# ---------- Календарь ----------
+
 @router.get("/calendar")
 def calendar(month: str = "", db: Session = Depends(get_db)):
     """Календарь: собрания (красный), сдача в ГЖИ (синий),
-    'можно звонить' — через 10 рабочих дней включая дату сдачи (зелёный)."""
+    'можно звонить' — через 10 рабочих дней включая дату сдачи (зелёный),
+    свои события (оранжевый)."""
     today = date.today()
     if month and len(month) == 7:
         y, m = int(month[:4]), int(month[5:7])
@@ -57,7 +112,7 @@ def calendar(month: str = "", db: Session = Depends(get_db)):
         if not d:
             return
         k = d.isoformat()
-        events.setdefault(k, {"meeting": [], "gzhi": [], "call": []})[kind].append(
+        events.setdefault(k, {"meeting": [], "gzhi": [], "call": [], "custom": []})[kind].append(
             {"label": label, "ref": ref})
 
     ms = (db.query(Meeting).filter(Meeting.archived == False,
@@ -75,11 +130,15 @@ def calendar(month: str = "", db: Session = Depends(get_db)):
     for m in gzhi_meetings:
         label = "Сдача в ГЖИ: " + (m.house.address if m.house else "собрание №" + str(m.id))
         add(m.gzhi_date, "gzhi", label, m.id)
-        # 10 рабочих дней, включая дату сдачи: сдаем -> 1-й рабочий день, ещё 9 рабочих
         call = add_business_days(next_business_day(m.gzhi_date), 9)
         if call not in seen_call:
             seen_call.add(call)
             add(call, "call", "Можно звонить (10 р.д. после ГЖИ)", m.id)
+
+    customs = (db.query(CalendarEvent).filter(CalendarEvent.event_date >= window_from,
+                                              CalendarEvent.event_date <= window_to).all())
+    for e in customs:
+        add(e.event_date, "custom", e.title, e.id)
 
     upcoming = (db.query(Meeting).filter(Meeting.archived == False,
                                          Meeting.status.in_(["scheduled", "preparation"]),
@@ -98,6 +157,64 @@ def calendar(month: str = "", db: Session = Depends(get_db)):
     return {"month": first.isoformat()[:7], "events": events,
             "upcoming": [msum(m) for m in upcoming],
             "in_work": [msum(m) for m in in_work]}
+
+
+# ---------- Аналитика по заказчикам и сотрудникам ----------
+
+@router.get("/companies-debts")
+def companies_debts(db: Session = Depends(get_db)):
+    """По каждому заказчику (УК): начислено, получено, долг."""
+    companies = {}
+    meetings = db.query(Meeting).filter(Meeting.archived == False).all()
+    for m in meetings:
+        c = m.company or (m.house.company if m.house else None)
+        key = c.id if c else 0
+        row = companies.setdefault(key, {
+            "id": c.id if c else None,
+            "name": c.name if c else "Без заказчика",
+            "meetings": 0, "accrued": 0, "received": 0})
+        row["meetings"] += 1
+        row["accrued"] += m.cost_kopecks
+        row["received"] += sum(p.amount_kopecks for p in m.payments)
+    items = [{"id": r["id"], "name": r["name"], "meetings": r["meetings"],
+              "accrued": round(r["accrued"] / 100, 2),
+              "received": round(r["received"] / 100, 2),
+              "debt": round((r["accrued"] - r["received"]) / 100, 2)}
+             for r in companies.values()]
+    items.sort(key=lambda x: -x["debt"])
+    return {"items": items}
+
+
+@router.get("/employees-earnings")
+def employees_earnings(db: Session = Depends(get_db)):
+    """По каждому сотруднику: выплачено, ожидает оплаты, потенциальный заработок
+    (если все задачи выполнят и всё оплатят)."""
+    employees = {}
+    for e in db.query(Employee).all():
+        employees[e.id] = {"id": e.id, "name": e.full_name,
+                           "paid": 0, "waiting": 0, "potential": 0, "tasks_open": 0}
+    for r in db.query(TaskReward).all():
+        row = employees.get(r.employee_id)
+        if not row:
+            continue
+        if r.paid:
+            row["paid"] += r.amount_kopecks
+        else:
+            row["potential"] += r.amount_kopecks
+            if r.task and r.task.status in ("done", "completed"):
+                row["waiting"] += r.amount_kopecks
+    for t in db.query(Task).filter(Task.status.in_(["not_started", "in_work", "waiting"])).all():
+        if t.assignee_id and t.assignee_id in employees:
+            employees[t.assignee_id]["tasks_open"] += 1
+    items = []
+    for row in employees.values():
+        row["paid"] = round(row["paid"] / 100, 2)
+        row["waiting"] = round(row["waiting"] / 100, 2)
+        row["potential"] = round(row["potential"] / 100, 2)
+        row["total"] = round(row["paid"] + row["potential"], 2)
+        items.append(row)
+    items.sort(key=lambda x: -x["total"])
+    return {"items": items}
 
 
 @router.get("")
