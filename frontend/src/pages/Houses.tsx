@@ -1,13 +1,17 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Link, useSearchParams, useNavigate } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { api, fmtMoney } from '../api';
 import { Card, Modal, Badge, Field, ErrorBanner, Empty, confirmDialog } from '../ui';
 
-const EMPTY = { address: '', company_name: '', area: '', apartments: '', entrances: '',
-  floors: '', contact_person: '', phone: '', comment: '', status: 'potential' };
+const MANAGEMENT_TYPES = ['УК', 'ТСЖ', 'ЖСК', 'Непосредственное управление'];
+
+const EMPTY = { address: '', management_type: '', area: '', apartments: '',
+  floors: '', phone: '', comment: '', status: 'potential' };
 
 export function HouseForm(props: { initial?: any; onSaved: () => void }) {
-  const [f, setF] = useState(props.initial || EMPTY);
+  const [f, setF] = useState(props.initial
+    ? { ...EMPTY, ...props.initial, company_name: props.initial.company_name || '' }
+    : EMPTY);
   const [err, setErr] = useState('');
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
 
@@ -25,12 +29,15 @@ export function HouseForm(props: { initial?: any; onSaved: () => void }) {
       <ErrorBanner message={err} />
       <div className="grid sm:grid-cols-2 gap-4">
         <Field label="Адрес *"><input className="input" value={f.address} onChange={set('address')} /></Field>
-        <Field label="Управляющая компания"><input className="input" value={f.company_name || ''} onChange={set('company_name')} /></Field>
+        <Field label="Способ управления">
+          <select className="input" value={f.management_type || ''} onChange={set('management_type')}>
+            <option value="">— не указан —</option>
+            {MANAGEMENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </Field>
         <Field label="Общая площадь, м²"><input type="number" className="input" value={f.area || ''} onChange={set('area')} /></Field>
         <Field label="Квартир"><input type="number" className="input" value={f.apartments || ''} onChange={set('apartments')} /></Field>
-        <Field label="Подъездов"><input type="number" className="input" value={f.entrances || ''} onChange={set('entrances')} /></Field>
         <Field label="Этажей"><input type="number" className="input" value={f.floors || ''} onChange={set('floors')} /></Field>
-        <Field label="Контактное лицо"><input className="input" value={f.contact_person || ''} onChange={set('contact_person')} /></Field>
         <Field label="Телефон"><input className="input" value={f.phone || ''} onChange={set('phone')} /></Field>
         <Field label="Статус">
           <select className="input" value={f.status} onChange={set('status')}>
@@ -100,7 +107,7 @@ export default function Houses() {
         </div>
         <table className="w-full min-w-[720px]">
           <thead><tr>
-            <th className="table-th">Адрес</th><th className="table-th">УК</th>
+            <th className="table-th">Адрес</th><th className="table-th">Способ управления</th>
             <th className="table-th">Площадь</th><th className="table-th">Квартиры</th>
             <th className="table-th">Собраний</th><th className="table-th">Статус</th>
           </tr></thead>
@@ -109,7 +116,7 @@ export default function Houses() {
               <tr key={h.id} className="hover:bg-slate-50 cursor-pointer"
                   onClick={() => nav('/houses/' + h.id)}>
                 <td className="table-td font-medium text-blue-600">{h.address}</td>
-                <td className="table-td">{h.company_name || '—'}</td>
+                <td className="table-td">{h.management_type || '—'}</td>
                 <td className="table-td">{h.area ? h.area + ' м²' : '—'}</td>
                 <td className="table-td">{h.apartments || '—'}</td>
                 <td className="table-td">{h.meetings_count}</td>

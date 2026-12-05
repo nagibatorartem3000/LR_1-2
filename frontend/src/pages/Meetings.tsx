@@ -7,8 +7,10 @@ export function MeetingForm(props: { initial?: any; onSaved: () => void }) {
   const [houses, setHouses] = useState<any[]>([]);
   const [types, setTypes] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
+  const [companies, setCompanies] = useState<any[]>([]);
   const [f, setF] = useState(props.initial || { title: '', house_id: '', type_id: '', date: '', time: '',
-    gzhi_date: '', cost: '', comment: '', responsible_id: '', status: 'scheduled', employee_ids: [] as number[] });
+    gzhi_date: '', cost: '', comment: '', responsible_id: '', company_id: '',
+    status: 'scheduled', employee_ids: [] as number[] });
   const [err, setErr] = useState('');
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
 
@@ -16,6 +18,7 @@ export function MeetingForm(props: { initial?: any; onSaved: () => void }) {
     api.get('/houses?per_page=1000').then((d: any) => setHouses(d.items)).catch(() => {});
     api.get('/meeting-types').then((d: any) => setTypes(d.items)).catch(() => {});
     api.get('/employees').then((d: any) => setEmployees(d.items)).catch(() => {});
+    api.get('/companies').then((d: any) => setCompanies(d.items)).catch(() => {});
   }, []);
 
   function toggleEmp(id: number) {
@@ -46,10 +49,16 @@ export function MeetingForm(props: { initial?: any; onSaved: () => void }) {
       <ErrorBanner message={err} />
       <div className="grid sm:grid-cols-2 gap-4">
         <Field label="Название собрания"><input className="input" value={f.title} onChange={set('title')} placeholder="Например: Смена УК" /></Field>
-        <Field label="Дом (заказчик: УК дома) *">
+        <Field label="Дом *">
           <select className="input" value={f.house_id} onChange={set('house_id')}>
             <option value="">— выберите дом —</option>
-            {houses.map((h: any) => <option key={h.id} value={h.id}>{h.address}{h.company_name ? ' · ' + h.company_name : ''}</option>)}
+            {houses.map((h: any) => <option key={h.id} value={h.id}>{h.address}</option>)}
+          </select>
+        </Field>
+        <Field label="Заказчик (УК)">
+          <select className="input" value={f.company_id || ''} onChange={set('company_id')}>
+            <option value="">— УК дома —</option>
+            {companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </Field>
         <Field label="Тип собрания (стоимость подставится автоматически)">
@@ -69,7 +78,7 @@ export function MeetingForm(props: { initial?: any; onSaved: () => void }) {
           </select>
         </Field>
         <Field label="Дата проведения *"><input type="date" className="input" value={f.date} onChange={set('date')} /></Field>
-        <Field label="Время"><input type="time" className="input" value={f.time || ''} onChange={set('time')} /></Field>
+        <Field label="Время (кратно 30 минутам)"><input type="time" step={1800} className="input" value={f.time || ''} onChange={set('time')} /></Field>
         <Field label="Дата сдачи в ГЖИ (для календаря)"><input type="date" className="input" value={f.gzhi_date || ''} onChange={set('gzhi_date')} /></Field>
         <Field label="Стоимость, ₽"><input type="number" className="input" value={f.cost} onChange={set('cost')} /></Field>
         <Field label="Ответственный">
@@ -100,11 +109,127 @@ export function MeetingForm(props: { initial?: any; onSaved: () => void }) {
   );
 }
 
+function BulkMeetingModal(props: { open: boolean; onClose: () => void; onSaved: () => void }) {
+  const [houses, setHouses] = useState<any[]>([]);
+  const [types, setTypes] = useState<any[]>([]);
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [f, setF] = useState({ type_id: '', date: '', start_time: '18:00', cost: '',
+    company_id: '', responsible_id: '', comment: '' });
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [err, setErr] = useState('');
+  const [okMsg, setOkMsg] = useState('');
+
+  React.useEffect(() => {
+    if (!props.open) return;
+    api.get('/houses?per_page=1000').then((d: any) => setHouses(d.items)).catch(() => {});
+    api.get('/meeting-types').then((d: any) => setTypes(d.items)).catch(() => {});
+    api.get('/employees').then((d: any) => setEmployees(d.items)).catch(() => {});
+    api.get('/companies').then((d: any) => setCompanies(d.items)).catch(() => {});
+  }, [props.open]);
+
+  function toggleHouse(id: number) {
+    const s = new Set(sel);
+    if (s.has(id)) s.delete(id); else s.add(id);
+    setSel(s);
+  }
+  const toggleAll = () => {
+    if (sel.size === houses.length) setSel(new Set());
+    else setSel(new Set(houses.map((h: any) => h.id)));
+  };
+
+  // Предпросмотр времён: шаг 30 минут
+  const times = Array.from(sel).map((_, i) => {
+    const [hh, mm] = (f.start_time || '18:00').split(':').map(Number);
+    let total = hh * 60 + mm + i * 30;
+    return Math.floor(total / 60) % 24 + ':' + String(total % 60).padStart(2, '0');
+  });
+
+  async function save() {
+    setErr(''); setOkMsg('');
+    try {
+      if (!f.date) throw new Error('Укажите дату');
+      if (!f.type_id) throw new Error('Выберите тип собрания');
+      if (sel.size === 0) throw new Error('Выберите хотя бы один дом');
+      const res: any = await api.post('/meetings/bulk', {
+        ...f, house_ids: Array.from(sel), employee_ids: [] });
+      setOkMsg('Создано собраний: ' + res.created);
+      props.onSaved();
+    } catch (e: any) { setErr(e.message); }
+  }
+
+  return (
+    <Modal open={props.open} title="Массовое добавление собраний" onClose={props.onClose} wide>
+      <div>
+        <ErrorBanner message={err} />
+        {okMsg && <div className="mb-3 rounded-lg bg-emerald-50 text-emerald-700 px-4 py-2 text-sm">{okMsg}</div>}
+        <div className="grid sm:grid-cols-2 gap-4">
+          <Field label="Тип собрания *">
+            <select className="input" value={f.type_id}
+              onChange={(e) => {
+                const t = types.find((x: any) => String(x.id) === e.target.value);
+                setF({ ...f, type_id: e.target.value,
+                  cost: (t && t.default_price) ? String(t.default_price) : f.cost });
+              }}>
+              <option value="">— выберите тип —</option>
+              {types.map((t: any) => <option key={t.id} value={t.id}>{t.name}{t.default_price ? ' · ' + t.default_price + ' ₽' : ''}</option>)}
+            </select>
+          </Field>
+          <Field label="Заказчик (УК)">
+            <select className="input" value={f.company_id}
+              onChange={(e) => setF({ ...f, company_id: e.target.value })}>
+              <option value="">— УК дома —</option>
+              {companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Дата *"><input type="date" className="input" value={f.date}
+            onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+          <Field label="Время первого собрания *"><input type="time" step={1800} className="input"
+            value={f.start_time} onChange={(e) => setF({ ...f, start_time: e.target.value })} /></Field>
+          <Field label="Стоимость, ₽ (пусто — типовая)"><input type="number" className="input"
+            value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} /></Field>
+          <Field label="Ответственный">
+            <select className="input" value={f.responsible_id}
+              onChange={(e) => setF({ ...f, responsible_id: e.target.value })}>
+              <option value="">—</option>
+              {employees.map((e: any) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
+            </select>
+          </Field>
+        </div>
+        <div className="mt-3 text-xs text-slate-500">
+          Времена назначатся автоматически шагом 30 минут: {sel.size ? times.join(', ') + (sel.size > times.length ? '…' : '') : 'выберите дома, чтобы увидеть расписание'}
+        </div>
+        <div className="mt-4">
+          <div className="flex items-center justify-between mb-2">
+            <label className="label !mb-0">Дома ({sel.size} из {houses.length} выбрано)</label>
+            <button type="button" className="text-xs text-blue-600 hover:underline" onClick={toggleAll}>
+              {sel.size === houses.length && houses.length > 0 ? 'Снять все' : 'Выбрать все'}
+            </button>
+          </div>
+          <div className="border border-slate-200 rounded-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
+            {houses.map((h: any) => (
+              <label key={h.id} className="flex items-center gap-3 px-3 py-2 hover:bg-slate-50 cursor-pointer text-sm">
+                <input type="checkbox" checked={sel.has(h.id)} onChange={() => toggleHouse(h.id)} />
+                <span>{h.address}</span>
+              </label>
+            ))}
+            {houses.length === 0 && <div className="p-3 text-sm text-slate-400">Сначала добавьте дома</div>}
+          </div>
+        </div>
+        <div className="mt-4"><Field label="Комментарий (для всех собраний)">
+          <textarea className="input" rows={2} value={f.comment} onChange={(e) => setF({ ...f, comment: e.target.value })} /></Field></div>
+        <div className="mt-6 flex justify-end gap-2"><button className="btn" onClick={save}>Создать собрания</button></div>
+      </div>
+    </Modal>
+  );
+}
+
 export default function Meetings() {
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState<any>(null);
   const [types, setTypes] = useState<any[]>([]);
   const [open, setOpen] = useState(false);
+  const [bulk, setBulk] = useState(false);
   const [err, setErr] = useState('');
   const nav = useNavigate();
 
@@ -137,7 +262,10 @@ export default function Meetings() {
           <h1 className="text-2xl font-semibold">Собрания</h1>
           <p className="text-sm text-slate-400">Планирование и результаты</p>
         </div>
-        <button className="btn" onClick={() => setOpen(true)}>+ Добавить собрание</button>
+        <div className="flex gap-2">
+          <button className="btn-secondary" onClick={() => setBulk(true)}>⚡ Массовое добавление</button>
+          <button className="btn" onClick={() => setOpen(true)}>+ Добавить собрание</button>
+        </div>
       </div>
 
       <ErrorBanner message={err} />
@@ -177,7 +305,7 @@ export default function Meetings() {
           <tbody>
             {data && data.items.map((m: any) => (
               <tr key={m.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => nav('/meetings/' + m.id)}>
-                <td className="table-td">{fmtDate(m.date)}</td>
+                <td className="table-td">{fmtDate(m.date)}{m.time ? <span className="text-slate-400"> {m.time}</span> : null}</td>
                 <td className="table-td font-medium">{m.house_address}</td>
                 <td className="table-td">{m.type_name || '—'}</td>
                 <td className="table-td">{fmtMoney(m.cost)}</td>
@@ -195,7 +323,7 @@ export default function Meetings() {
           <div className="flex items-center gap-2 p-4 text-sm">
             <span className="text-slate-400">Страница {page} из {Math.ceil(data.total / data.per_page)}</span>
             {page > 1 && <button className="btn-secondary" onClick={() => setParams({ q, status, result, type_id, date_from, date_to, page: String(page - 1) })}>←</button>}
-            {page < Math.ceil(data.total / data.per_page) && <button className="btn-secondary" onClick={() => setParams({ q, status, result, type_id, date_from, date_to, page: String(page + 1) })}>→</button>}
+            {page < Math.ceil(data.total / data.per_page) && <button className="btn-secondary" onClick={() => setParams({ q, status, page: String(page + 1) })}>→</button>}
           </div>
         )}
       </Card>
@@ -203,6 +331,8 @@ export default function Meetings() {
       <Modal open={open} title="Добавить собрание" onClose={() => setOpen(false)} wide>
         <MeetingForm initial={null} onSaved={() => { setOpen(false); load(); }} />
       </Modal>
+
+      <BulkMeetingModal open={bulk} onClose={() => setBulk(false)} onSaved={load} />
     </div>
   );
 }
