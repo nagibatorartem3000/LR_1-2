@@ -13,18 +13,21 @@ router = APIRouter(prefix="/api/import", tags=["import"])
 FIELD_ALIASES = {
     "external_id": ["id", "код", "№", "номер", "external_id", "унн", "идентификатор"],
     "address": ["адрес", "адрес дома", "объект", "наименование объекта", "дом"],
-    "company_name": ["ук", "управляющая компания", "уо", "организация", "управляющая организация"],
+    "company_name": ["ук", "заказчик", "управляющая компания", "уо", "организация", "управляющая организация"],
     "area": ["площадь", "общая площадь", "площадь м2", "s"],
     "apartments": ["квартир", "кол-во квартир", "количество квартир", "квартиры"],
-    "entrances": ["подъездов", "кол-во подъездов", "количество подъездов", "подъезды"],
     "floors": ["этажей", "кол-во этажей", "количество этажей", "этажи", "этажность"],
-    "contact_person": ["контакт", "контактное лицо", "фио контакта"],
+    "management_type": ["способ управления", "тип управления", "форма управления"],
     "phone": ["телефон", "тел", "номер телефона", "контактный телефон"],
     "comment": ["комментарий", "примечание", "заметки", "дополнительно"],
 }
 REQUIRED_FIELDS = ["address"]
-INT_FIELDS = {"apartments", "entrances", "floors"}
+INT_FIELDS = {"apartments", "floors"}
 FLOAT_FIELDS = {"area"}
+
+
+HOUSE_FIELDS_OK = {"external_id", "address", "area", "apartments", "floors",
+                   "management_type", "phone", "comment"}
 
 
 def _norm(s):
@@ -126,8 +129,10 @@ async def run_import(file: UploadFile = File(...), sheet: str = Form(...),
         if not existing:
             existing = db.query(House).filter(House.address == address).first()
         values = {"external_id": ext, "address": address,
-                  "contact_person": cell("contact_person"), "phone": cell("phone"),
-                  "comment": cell("comment")}
+                  "phone": cell("phone"), "comment": cell("comment")}
+        mt = cell("management_type")
+        if mt:
+            values["management_type"] = mt
         for f in INT_FIELDS:
             v = cell(f)
             if v:
@@ -151,7 +156,7 @@ async def run_import(file: UploadFile = File(...), sheet: str = Form(...),
             elif mode == "update":
                 if not dry_run:
                     for k, v in values.items():
-                        if v not in (None, ""):
+                        if v not in (None, "") and k in HOUSE_FIELDS_OK:
                             setattr(existing, k, v)
                     if company_name:
                         c = db.query(ManagementCompany).filter(ManagementCompany.name == company_name).first()
@@ -164,7 +169,8 @@ async def run_import(file: UploadFile = File(...), sheet: str = Form(...),
                 skipped += 1
                 continue
             if not dry_run:
-                h = House(status="potential", **{k: v for k, v in values.items()})
+                h = House(status="potential", **{k: v for k, v in values.items()
+                                                 if k in HOUSE_FIELDS_OK})
                 if company_name:
                     c = db.query(ManagementCompany).filter(ManagementCompany.name == company_name).first()
                     if not c:

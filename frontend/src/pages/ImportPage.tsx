@@ -4,9 +4,9 @@ import { api } from '../api';
 import { Card, ErrorBanner, OkBanner, Empty } from '../ui';
 
 const FIELD_NAMES: any = {
-  external_id: 'ID (внешний)', address: 'Адрес *', company_name: 'УК', area: 'Площадь',
-  apartments: 'Квартир', entrances: 'Подъездов', floors: 'Этажей',
-  contact_person: 'Контактное лицо', phone: 'Телефон', comment: 'Комментарий'
+  external_id: 'ID (внешний)', address: 'Адрес *', company_name: 'Заказчик (УК)', area: 'Площадь',
+  apartments: 'Квартир', floors: 'Этажей', management_type: 'Способ управления',
+  phone: 'Телефон', comment: 'Комментарий'
 };
 
 export default function ImportPage() {
