@@ -1,15 +1,52 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fmtMoney, fmtDate } from '../api';
-import { Card, Badge, Empty, ErrorBanner } from '../ui';
+import { Card, Badge, Empty, ErrorBanner, Modal, Field, confirmDialog } from '../ui';
 
 const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 
+const kindColors: any = {
+  meeting: 'bg-rose-100 border-rose-300 text-rose-700',
+  gzhi: 'bg-blue-100 border-blue-300 text-blue-700',
+  call: 'bg-emerald-100 border-emerald-300 text-emerald-700',
+  custom: 'bg-amber-100 border-amber-300 text-amber-700',
+};
+
+function EventModal(props: { date: string; open: boolean; onClose: () => void; onSaved: () => void }) {
+  const [title, setTitle] = useState('');
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState('');
+
+  async function save() {
+    setErr('');
+    try {
+      await api.post('/dashboard/events', { date: props.date, title, note });
+      setTitle(''); setNote('');
+      props.onSaved();
+    } catch (e: any) { setErr(e.message); }
+  }
+
+  return (
+    <Modal open={props.open} title={'Событие на ' + fmtDate(props.date)} onClose={props.onClose}>
+      <div>
+        <ErrorBanner message={err} />
+        <Field label="Название события *"><input className="input" value={title}
+          onChange={(e) => setTitle(e.target.value)} placeholder="Например: встреча, звонок, напоминание" /></Field>
+        <div className="mt-3"><Field label="Заметка"><textarea className="input" rows={2} value={note}
+          onChange={(e) => setNote(e.target.value)} /></Field></div>
+        <div className="mt-5 flex justify-end"><button className="btn" onClick={save}>Добавить</button></div>
+      </div>
+    </Modal>
+  );
+}
+
 export default function Dashboard() {
   const today = new Date();
+  const iso = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const [ym, setYm] = useState(today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0'));
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState('');
+  const [addDate, setAddDate] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setErr('');
@@ -23,19 +60,15 @@ export default function Dashboard() {
     setYm(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'));
   }
 
-  // сетка месяца
   const [y, m] = ym.split('-').map(Number);
   const first = new Date(y, m - 1, 1);
-  const startOffset = (first.getDay() + 6) % 7; // неделя с понедельника
+  const startOffset = (first.getDay() + 6) % 7;
   const daysInMonth = new Date(y, m, 0).getDate();
   const cells: (string | null)[] = [];
   for (let i = 0; i < startOffset; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) cells.push(ym + '-' + String(d).padStart(2, '0'));
 
   const ev = (data && data.events) || {};
-  const kindColors: any = { meeting: 'bg-rose-100 border-rose-300 text-rose-700',
-                            gzhi: 'bg-blue-100 border-blue-300 text-blue-700',
-                            call: 'bg-emerald-100 border-emerald-300 text-emerald-700' };
 
   return (
     <div className="space-y-6">
@@ -46,7 +79,7 @@ export default function Dashboard() {
         </div>
         <div className="flex items-center gap-2">
           <button className="btn-secondary" onClick={() => shift(-1)}>←</button>
-          <div className="font-medium w-40 text-center">{MONTHS[m - 1]} {y}</div>
+          <div className="font-medium w-36 text-center">{MONTHS[m - 1]} {y}</div>
           <button className="btn-secondary" onClick={() => shift(1)}>→</button>
           <button className="btn-secondary" onClick={() => setYm(today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0'))}>Сегодня</button>
         </div>
@@ -54,40 +87,98 @@ export default function Dashboard() {
 
       <ErrorBanner message={err} />
 
-      <div className="flex gap-4 text-xs text-slate-500 flex-wrap">
-        <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-rose-300" /> Собрание</span>
-        <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-blue-300" /> Сдача в ГЖИ</span>
-        <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-emerald-300" /> Можно звонить (10 рабочих дней после сдачи)</span>
-      </div>
+      <div className="grid lg:grid-cols-3 gap-4 items-start">
+        {/* Компактный календарь */}
+        <div className="lg:col-span-2">
+          <div className="flex gap-3 text-xs text-slate-500 flex-wrap mb-2">
+            <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-rose-300" /> Собрание</span>
+            <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-blue-300" /> Сдача в ГЖИ</span>
+            <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-emerald-300" /> Можно звонить</span>
+            <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-amber-300" /> Своё событие</span>
+            <span className="text-slate-400">· нажмите на день, чтобы добавить событие</span>
+          </div>
+          <Card className="!p-0">
+            <div className="grid grid-cols-7 border-b border-slate-100">
+              {['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map((d) => (
+                <div key={d} className="py-1.5 text-[11px] font-semibold text-slate-400 text-center">{d}</div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7">
+              {cells.map((cellIso, i) => {
+                const dayEvents = cellIso ? ev[cellIso] : null;
+                const isToday = cellIso === iso(today);
+                const count = dayEvents
+                  ? (dayEvents.meeting?.length || 0) + (dayEvents.gzhi?.length || 0) +
+                    (dayEvents.call?.length || 0) + (dayEvents.custom?.length || 0)
+                  : 0;
+                return (
+                  <button key={i}
+                    onClick={() => cellIso && setAddDate(cellIso)}
+                    title={cellIso ? 'Добавить событие на ' + fmtDate(cellIso) : ''}
+                    className={'relative min-h-[64px] border-b border-r border-slate-100 p-1 text-left align-top ' +
+                      (cellIso ? 'hover:bg-blue-50 cursor-pointer' : 'bg-slate-50/50')}>
+                    {cellIso && (
+                      <div className={'text-[11px] ' + (isToday
+                        ? 'font-bold text-white bg-blue-600 rounded-full w-5 h-5 flex items-center justify-center'
+                        : 'text-slate-400')}>{Number(cellIso.slice(8))}</div>
+                    )}
+                    {dayEvents && (
+                      <div className="mt-1 flex flex-wrap gap-0.5">
+                        {['meeting', 'gzhi', 'call', 'custom'].map((k) =>
+                          (dayEvents[k] || []).map((e: any, j: number) => (
+                            <span key={k + j}
+                              className={'w-2 h-2 rounded-full ' + ({
+                                meeting: 'bg-rose-400', gzhi: 'bg-blue-400',
+                                call: 'bg-emerald-400', custom: 'bg-amber-400' } as any)[k]}
+                              title={e.label} />
+                          ))
+                        )}
+                      </div>
+                    )}
+                    {count > 0 && (
+                      <span className="absolute bottom-1 right-1 text-[9px] text-slate-400">{count}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
+        </div>
 
-      <Card className="!p-0 overflow-x-auto">
-        <div className="grid grid-cols-7 min-w-[760px] border-b border-slate-100">
-          {['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map((d) => (
-            <div key={d} className="px-3 py-2 text-xs font-semibold text-slate-400 text-center">{d}</div>
-          ))}
-        </div>
-        <div className="grid grid-cols-7 min-w-[760px]">
-          {cells.map((iso, i) => {
-            const dayEvents = iso ? ev[iso] : null;
-            const isToday = iso === (today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0'));
+        {/* Список событий месяца */}
+        <Card>
+          <h3 className="font-semibold mb-3 text-sm">События месяца</h3>
+          {(() => {
+            const all: { date: string; label: string; kind: string; ref: any }[] = [];
+            for (const day of Object.keys(ev)) {
+              for (const k of ['meeting', 'gzhi', 'call', 'custom']) {
+                for (const e of ev[day][k] || []) {
+                  all.push({ date: day, label: e.label, kind: k, ref: e.ref });
+                }
+              }
+            }
+            all.sort((a, b) => a.date.localeCompare(b.date));
+            if (!all.length) return <Empty text="В этом месяце событий нет" />;
             return (
-              <div key={i} className={'min-h-[92px] border-b border-r border-slate-100 p-1.5 ' + (iso ? '' : 'bg-slate-50/50')}>
-                {iso && (
-                  <div className={'text-xs mb-1 ' + (isToday ? 'font-bold text-blue-600' : 'text-slate-400')}>{Number(iso.slice(8))}</div>
-                )}
-                {dayEvents && ['meeting', 'gzhi', 'call'].map((k) =>
-                  dayEvents[k].map((e: any, j: number) => (
-                    <div key={k + j} className={'text-[10px] leading-tight rounded border px-1 py-0.5 mb-0.5 truncate ' + kindColors[k]}
-                      title={e.label}>
-                      {k === 'call' ? '📞 ' : ''}{e.label}
+              <ul className="space-y-1.5 max-h-[420px] overflow-y-auto">
+                {all.map((e, i) => (
+                  <li key={i} className="flex items-start gap-2 text-xs border-t border-slate-100 pt-1.5">
+                    <span className={'w-2 h-2 rounded-full mt-1 shrink-0 ' + ({
+                      meeting: 'bg-rose-400', gzhi: 'bg-blue-400',
+                      call: 'bg-emerald-400', custom: 'bg-amber-400' } as any)[e.kind]} />
+                    <div className="min-w-0">
+                      <span className="text-slate-400 mr-1">{String(Number(e.date.slice(8)))}.{e.date.slice(5, 7)}</span>
+                      {e.kind === 'custom'
+                        ? <span className="text-slate-700">{e.label}</span>
+                        : <Link to={'/meetings/' + e.ref} className="text-blue-600 hover:underline">{e.label}</Link>}
                     </div>
-                  ))
-                )}
-              </div>
+                  </li>
+                ))}
+              </ul>
             );
-          })}
-        </div>
-      </Card>
+          })()}
+        </Card>
+      </div>
 
       <div className="grid lg:grid-cols-2 gap-4">
         <Card>
@@ -121,6 +212,12 @@ export default function Dashboard() {
           ) : <Empty text="Собраний в работе нет" />}
         </Card>
       </div>
+
+      {addDate && (
+        <EventModal date={addDate} open={!!addDate}
+          onClose={() => setAddDate(null)}
+          onSaved={() => { setAddDate(null); load(); }} />
+      )}
     </div>
   );
 }
