@@ -150,9 +150,15 @@ def parse_xlsx(content: bytes):
 
 @router.post("/registry/import/preview")
 async def registry_import_preview(file: UploadFile = File(...),
-                                  house_id: str = Query(""),
+                                  house_id: str = Form(""),
+                                  mapping: str = Form(""),
                                   db: Session = Depends(get_db)):
-    """Предпросмотр импорта реестра: разбор Excel и сопоставление адресов с домами."""
+    """Предпросмотр импорта реестра: разбор Excel и сопоставление адресов с домами.
+
+    mapping - JSON вида {"header_row": 0, "address": 0, "apartment": 1, "area": 2,
+    "ownership_type": 3, "owner_number": 4} (индексы столбцов, null если не задан).
+    Если mapping не передан, столбцы определяются автоматически."""
+    import json
     if not file.filename.lower().endswith((".xlsx", ".xlsm")):
         raise HTTPException(400, "Поддерживаются только файлы .xlsx")
     content = await file.read()
@@ -163,21 +169,44 @@ async def registry_import_preview(file: UploadFile = File(...),
     raw_rows = [r for r in raw_rows if any(str(c).strip() for c in r)]
     if not raw_rows:
         raise HTTPException(400, "Файл пустой")
-    # ищем строку заголовков: первую, где есть колонка адреса и квартира
+
+    user_map = None
+    if mapping:
+        try:
+            user_map = json.loads(mapping)
+        except Exception:
+            raise HTTPException(400, "Некорректное сопоставление столбцов")
+
+    # строка заголовков: первая, где есть адрес и квартира (или заданная пользователем)
     header_idx, cols = None, {}
-    for i, r in enumerate(raw_rows[:20]):
-        headers = [str(c).strip() if c is not None else "" for c in r]
-        c_addr = find_col(headers, HEADER_MAP["address"])
-        c_apt = find_col(headers, HEADER_MAP["apartment"])
-        if c_addr is not None and c_apt is not None:
-            header_idx = i
-            cols = {"address": c_addr, "apartment": c_apt,
-                    "area": find_col(headers, HEADER_MAP["area"]),
-                    "ownership_type": find_col(headers, HEADER_MAP["ownership_type"]),
-                    "owner_number": find_col(headers, HEADER_MAP["owner_number"])}
-            break
-    if header_idx is None:
-        raise HTTPException(400, "Не найдены заголовки: нужны колонки адреса и квартиры")
+    if user_map is not None and user_map.get("header_row") is not None:
+        header_idx = int(user_map["header_row"])
+        if header_idx < 0 or header_idx >= len(raw_rows):
+            raise HTTPException(400, "Указанная строка заголовков не найдена в файле")
+        cols = {"address": user_map.get("address"), "apartment": user_map.get("apartment"),
+                "area": user_map.get("area"), "ownership_type": user_map.get("ownership_type"),
+                "owner_number": user_map.get("owner_number")}
+        if cols["apartment"] is None:
+            raise HTTPException(400, "Укажите столбец с номером квартиры")
+    else:
+        for i, r in enumerate(raw_rows[:20]):
+            headers = [str(c).strip() if c is not None else "" for c in r]
+            c_addr = find_col(headers, HEADER_MAP["address"])
+            c_apt = find_col(headers, HEADER_MAP["apartment"])
+            if c_addr is not None and c_apt is not None:
+                header_idx = i
+                cols = {"address": c_addr, "apartment": c_apt,
+                        "area": find_col(headers, HEADER_MAP["area"]),
+                        "ownership_type": find_col(headers, HEADER_MAP["ownership_type"]),
+                        "owner_number": find_col(headers, HEADER_MAP["owner_number"])}
+                break
+        if header_idx is None:
+            # не удалось автоматически — отдаём первые строки, чтобы пользователь сопоставил вручную
+            sample = [[str(c) if c is not None else "" for c in r] for r in raw_rows[:12]]
+            return {"headers": [], "header_row": None, "columns": {}, "total": 0,
+                    "matched": 0, "unmatched": 0, "rows": [], "needs_mapping": True,
+                    "sample": sample, "max_col": max(len(r) for r in raw_rows[:50])}
+
     headers = [str(c).strip() if c is not None else "" for c in raw_rows[header_idx]]
     houses = db.query(House).filter(House.status != "archived").all()
     fixed_house = None
@@ -186,22 +215,27 @@ async def registry_import_preview(file: UploadFile = File(...),
     rows = []
     matched = unmatched = 0
     for r in raw_rows[header_idx + 1:]:
-        addr = str(r[cols["address"]]).strip() if cols["address"] < len(r) and r[cols["address"]] else ""
-        apt = str(r[cols["apartment"]]).strip() if cols["apartment"] < len(r) and r[cols["apartment"]] else ""
+        def gv(ci):
+            if ci is None or ci >= len(r) or r[ci] is None:
+                return ""
+            return str(r[ci]).strip()
+        addr = gv(cols["address"])
+        apt = gv(cols["apartment"])
         if not addr and not apt:
             continue
         area = None
-        if cols["area"] is not None and cols["area"] < len(r):
+        av = gv(cols["area"])
+        if av:
             try:
-                area = float(str(r[cols["area"]]).replace(",", ".").strip()) if str(r[cols["area"]]).strip() else None
+                area = float(av.replace(",", ".").replace(" ", ""))
             except ValueError:
                 area = None
-        own = str(r[cols["ownership_type"]]).strip() if cols["ownership_type"] is not None and cols["ownership_type"] < len(r) and r[cols["ownership_type"]] else ""
-        onum = str(r[cols["owner_number"]]).strip() if cols["owner_number"] is not None and cols["owner_number"] < len(r) and r[cols["owner_number"]] else ""
+        own = gv(cols["ownership_type"])
+        onum = gv(cols["owner_number"])
         best, best_score = None, 0.0
         if fixed_house:
             best, best_score = fixed_house, 1.0
-        else:
+        elif addr:
             for h in houses:
                 sc = match_score(addr, h.address)
                 if sc > best_score:
@@ -217,8 +251,9 @@ async def registry_import_preview(file: UploadFile = File(...),
                      "house_id": best.id if best else None,
                      "house_address": best.address if best else "",
                      "score": round(best_score, 2), "status": status})
-    return {"headers": headers, "columns": cols, "total": len(rows),
-            "matched": matched, "unmatched": unmatched, "rows": rows}
+    return {"headers": headers, "header_row": header_idx, "columns": cols, "total": len(rows),
+            "matched": matched, "unmatched": unmatched, "rows": rows,
+            "needs_mapping": False, "sample": [], "max_col": max(len(r) for r in raw_rows[:50])}
 
 
 @router.post("/registry/import/apply")
