@@ -151,6 +151,16 @@ export default function Analytics() {
         </Card>
 
         <Card>
+          <h3 className="font-semibold mb-4">Долги по заказчикам (УК)</h3>
+          <CompanyDebts />
+        </Card>
+
+        <Card>
+          <h3 className="font-semibold mb-4">Заработок сотрудников</h3>
+          <EmployeeEarnings />
+        </Card>
+
+        <Card>
           <h3 className="font-semibold mb-4">Последние события</h3>
           {data.recent.length ? (
             <ul className="space-y-3">
@@ -167,6 +177,68 @@ export default function Analytics() {
           ) : <Empty text="Событий пока нет" />}
         </Card>
       </div>
+    </div>
+  );
+}
+","uri":"repo://nagibatorartem3000/LR_1-2/sha/25de8d0a440335698f236a25233bbbcfb55fb596/contents/frontend/src/pages/Analytics.tsx"},"type":"resource"}]}}
+
+
+function CompanyDebts() {
+  const [items, setItems] = useState<any[]>([]);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    api.get('/dashboard/companies-debts').then((d: any) => setItems(d.items)).catch((e) => setErr(e.message));
+  }, []);
+  if (err) return <div className="text-sm text-rose-600">{err}</div>;
+  if (!items.length) return <Empty text="Заказчиков пока нет" />;
+  return (
+    <table className="w-full">
+      <thead><tr><th className="table-th">Заказчик</th><th className="table-th">Собраний</th>
+        <th className="table-th">Начислено</th><th className="table-th">Получено</th><th className="table-th">Долг</th></tr></thead>
+      <tbody>
+        {items.map((c: any) => (
+          <tr key={c.name}>
+            <td className="table-td font-medium">{c.name}</td>
+            <td className="table-td">{c.meetings}</td>
+            <td className="table-td">{fmtMoney(c.accrued)}</td>
+            <td className="table-td text-emerald-600">{fmtMoney(c.received)}</td>
+            <td className={'table-td font-medium ' + (c.debt > 0 ? 'text-rose-600' : 'text-slate-400')}>{fmtMoney(c.debt)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function EmployeeEarnings() {
+  const [items, setItems] = useState<any[]>([]);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    api.get('/dashboard/employees-earnings').then((d: any) => setItems(d.items)).catch((e) => setErr(e.message));
+  }, []);
+  if (err) return <div className="text-sm text-rose-600">{err}</div>;
+  if (!items.length) return <Empty text="Сотрудников пока нет" />;
+  return (
+    <div>
+      <table className="w-full">
+        <thead><tr><th className="table-th">Сотрудник</th><th className="table-th">Выплачено</th>
+          <th className="table-th">Ожидает оплаты</th><th className="table-th">Может заработать</th><th className="table-th">Задач в работе</th></tr></thead>
+        <tbody>
+          {items.map((e: any) => (
+            <tr key={e.id}>
+              <td className="table-td"><Link className="text-blue-600 hover:underline" to={'/employees/' + e.id}>{e.name}</Link></td>
+              <td className="table-td text-emerald-600">{fmtMoney(e.paid)}</td>
+              <td className="table-td text-amber-600">{fmtMoney(e.waiting)}</td>
+              <td className="table-td font-medium">{fmtMoney(e.potential)}</td>
+              <td className="table-td">{e.tasks_open}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2 text-xs text-slate-400">
+        «Может заработать» — сумма невыплаченных вознаграждений по всем задачам сотрудника:
+        он получит это, если задачи будут выполнены и заказчики всё оплатят.
+      </p>
     </div>
   );
 }
