@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
 from ..database import get_db
-from ..models import House, ManagementCompany, Meeting, Task, ActivityLog
+from ..models import House, ManagementCompany, Meeting, Task, ActivityLog, ApartmentRegistry
 from ..utils import log_activity, require
 
 router = APIRouter(prefix="/api/houses", tags=["houses"])
@@ -42,7 +42,8 @@ def house_dict(h: House):
 
 
 @router.get("")
-def list_houses(q: str = "", status: str = "", page: int = 1, per_page: int = 20,
+def list_houses(q: str = "", status: str = "", registry: str = "",
+                page: int = 1, per_page: int = 20,
                 db: Session = Depends(get_db)):
     query = db.query(House)
     if q:
@@ -50,14 +51,33 @@ def list_houses(q: str = "", status: str = "", page: int = 1, per_page: int = 20
         query = query.filter(or_(House.address.ilike(like), House.phone.ilike(like)))
     if status:
         query = query.filter(House.status == status)
+    if registry == "yes":
+        query = query.filter(db.query(ApartmentRegistry.id)
+                             .filter(ApartmentRegistry.house_id == House.id).exists())
+    elif registry == "no":
+        query = query.filter(~db.query(ApartmentRegistry.id)
+                             .filter(ApartmentRegistry.house_id == House.id).exists())
     total = query.count()
     rows = (query.order_by(House.address).offset((page - 1) * per_page).limit(per_page).all())
+    # сколько всего домов с реестром / без реестра (независимо от страницы)
+    with_registry = (db.query(House).filter(db.query(ApartmentRegistry.id)
+                     .filter(ApartmentRegistry.house_id == House.id).exists()).count())
     items = []
     for h in rows:
         d = house_dict(h)
         d["meetings_count"] = db.query(Meeting).filter(Meeting.house_id == h.id).count()
+        d["has_registry"] = db.query(ApartmentRegistry) \
+            .filter(ApartmentRegistry.house_id == h.id).count() > 0
+        d["registry_count"] = db.query(ApartmentRegistry) \
+            .filter(ApartmentRegistry.house_id == h.id).count()
         items.append(d)
-    return {"total": total, "page": page, "per_page": per_page, "items": items}
+    return {"total": total, "page": page, "per_page": per_page,
+            "with_registry": with_registry, "without_registry": total_houses(db) - with_registry,
+            "items": items}
+
+
+def total_houses(db: Session):
+    return db.query(House).count()
 
 
 @router.get("/meta/management-types")
@@ -175,3 +195,4 @@ def delete_house(house_id: int, db: Session = Depends(get_db)):
     db.delete(h)
     db.commit()
     return {"ok": True}
+","uri":"repo://nagibatorartem3000/LR_1-2/sha/ed304cf0604e0c205ad072a34c4b7da63adb6113/contents/backend/app/routers/houses.py"},"type":"resource"}]}}
