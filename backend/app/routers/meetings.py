@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_
 from ..database import get_db
 from ..models import (Meeting, House, MeetingType, Employee, MeetingEmployee,
-                      Task, Payment, ManagementCompany, ActivityLog)
+                      Task, Payment, ManagementCompany, ActivityLog, MeetingComment)
 from ..utils import log_activity, require, parse_date, rub_to_kop
 
 router = APIRouter(prefix="/api/meetings", tags=["meetings"])
@@ -193,6 +193,49 @@ def bulk_create(payload: dict = Body(...), db: Session = Depends(get_db)):
     return {"created": len(created), "items": created}
 
 
+@router.get("/{meeting_id}/comments")
+def list_comments(meeting_id: int, db: Session = Depends(get_db)):
+    m = db.query(Meeting).get(meeting_id)
+    if not m:
+        raise HTTPException(404, "Собрание не найдено")
+    comments = (db.query(MeetingComment).filter(MeetingComment.meeting_id == meeting_id)
+                .order_by(MeetingComment.created_at.desc()).all())
+    return {"items": [{"id": c.id, "text": c.text, "author": c.author,
+                       "created": c.created_at.isoformat() if c.created_at else None}
+                      for c in comments]}
+
+
+@router.post("/{meeting_id}/comments")
+def add_comment(meeting_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+    m = db.query(Meeting).get(meeting_id)
+    if not m:
+        raise HTTPException(404, "Собрание не найдено")
+    text = (payload.get("text") or "").strip()
+    if not text:
+        raise HTTPException(400, "Комментарий пустой")
+    c = MeetingComment(meeting_id=meeting_id, text=text,
+                       author=(payload.get("author") or "").strip() or None)
+    db.add(c)
+    db.flush()
+    log_activity(db, "meeting", meeting_id, "comment",
+                 "К собранию №" + str(meeting_id) + " добавлен комментарий: " + text[:200],
+                 payload.get("_user"))
+    db.commit()
+    return {"id": c.id, "text": c.text, "author": c.author,
+            "created": c.created_at.isoformat() if c.created_at else None}
+
+
+@router.delete("/comments/{comment_id}")
+def delete_comment(comment_id: int, db: Session = Depends(get_db)):
+    c = db.query(MeetingComment).get(comment_id)
+    if not c:
+        raise HTTPException(404, "Комментарий не найден")
+    db.delete(c)
+    log_activity(db, "meeting", c.meeting_id, "comment", "Удалён комментарий к собранию №" + str(c.meeting_id))
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/{meeting_id}")
 def meeting_detail(meeting_id: int, db: Session = Depends(get_db)):
     m = db.query(Meeting).get(meeting_id)
@@ -211,6 +254,10 @@ def meeting_detail(meeting_id: int, db: Session = Depends(get_db)):
                   db.query(Task).filter(Task.meeting_id == m.id).order_by(Task.created_at.desc()).all()]
     d["logs"] = [{"id": l.id, "action": l.action, "description": l.description,
                   "user": l.user_name, "created": l.created_at.isoformat()} for l in logs]
+    comments = (db.query(MeetingComment).filter(MeetingComment.meeting_id == m.id)
+                .order_by(MeetingComment.created_at.desc()).all())
+    d["comments"] = [{"id": c.id, "text": c.text, "author": c.author,
+                      "created": c.created_at.isoformat() if c.created_at else None} for c in comments]
     return d
 
 
@@ -319,3 +366,4 @@ def delete_meeting(meeting_id: int, db: Session = Depends(get_db)):
     log_activity(db, "meeting", meeting_id, "delete", "Удалено собрание №" + str(meeting_id))
     db.commit()
     return {"ok": True}
+","uri":"repo://nagibatorartem3000/LR_1-2/sha/46f0f318e1b6e9594b48230ce8d0f6483de7b796/contents/backend/app/routers/meetings.py"},"type":"resource"}]}}
