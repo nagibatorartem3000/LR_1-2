@@ -76,4 +76,3 @@ export default function Layout(props: { children: any }) {
     </div>
   );
 }
-","uri":"repo://nagibatorartem3000/LR_1-2/sha/cb08c290129bf73fca5ee349697d110a070ddd8f/contents/frontend/src/Layout.tsx"},"type":"resource"}]}}
