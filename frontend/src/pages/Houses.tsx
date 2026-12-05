@@ -157,4 +157,4 @@ export default function Houses() {
     </div>
   );
 }
-","uri":"repo://nagibatorartem3000/LR_1-2/sha/f3079d240ffdc9a70f3886a2bd75c6d67c2f08ab/contents/frontend/src/pages/Houses.tsx"},"type":"resource"}]}}
+"

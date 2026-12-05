@@ -366,4 +366,4 @@ def delete_meeting(meeting_id: int, db: Session = Depends(get_db)):
     log_activity(db, "meeting", meeting_id, "delete", "Удалено собрание №" + str(meeting_id))
     db.commit()
     return {"ok": True}
-","uri":"repo://nagibatorartem3000/LR_1-2/sha/46f0f318e1b6e9594b48230ce8d0f6483de7b796/contents/backend/app/routers/meetings.py"},"type":"resource"}]}}
+"

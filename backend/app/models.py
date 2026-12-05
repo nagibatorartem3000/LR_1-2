@@ -212,7 +212,7 @@ class AppSettings(Base):
     backup_days = Column(Integer, nullable=False, default=7)
     backup_dir = Column(String(1000), default="")
     app_name = Column(String(255), default="МКД ПРО")
-","uri":"repo://nagibatorartem3000/LR_1-2/sha/210fed56b67211336af48d95225fde2e2ab2ddaa/contents/backend/app/models.py"},"type":"resource"}]}}
+"
 
 
 class CalendarEvent(Base):
@@ -224,7 +224,7 @@ class CalendarEvent(Base):
     note = Column(Text)
     color = Column(String(32), nullable=False, default="amber")
     created_at = Column(DateTime, default=datetime.utcnow)
-","uri":"repo://nagibatorartem3000/LR_1-2/sha/31ba2aae9bf40f1efd1e79711363209c9f1a4f5a/contents/backend/app/models.py"},"type":"resource"}]}}
+"
 
 
 class MeetingComment(Base):

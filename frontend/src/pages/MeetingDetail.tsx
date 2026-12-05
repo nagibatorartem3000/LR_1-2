@@ -223,4 +223,4 @@ export default function MeetingDetail() {
     </div>
   );
 }
-","uri":"repo://nagibatorartem3000/LR_1-2/sha/c6700903807b92eba017499642e93f03e17a36b5/contents/frontend/src/pages/MeetingDetail.tsx"},"type":"resource"}]}}
+"

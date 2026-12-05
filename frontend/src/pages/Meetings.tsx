@@ -336,4 +336,4 @@ export default function Meetings() {
     </div>
   );
 }
-","uri":"repo://nagibatorartem3000/LR_1-2/sha/368f53ce715fdfdc44eaec8cae41a6a3ce4a5fb0/contents/frontend/src/pages/Meetings.tsx"},"type":"resource"}]}}
+"

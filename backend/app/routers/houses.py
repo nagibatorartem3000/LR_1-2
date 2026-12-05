@@ -195,4 +195,4 @@ def delete_house(house_id: int, db: Session = Depends(get_db)):
     db.delete(h)
     db.commit()
     return {"ok": True}
-","uri":"repo://nagibatorartem3000/LR_1-2/sha/ed304cf0604e0c205ad072a34c4b7da63adb6113/contents/backend/app/routers/houses.py"},"type":"resource"}]}}
+"
