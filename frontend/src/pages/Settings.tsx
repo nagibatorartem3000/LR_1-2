@@ -12,6 +12,8 @@ export default function Settings() {
   const [editType, setEditType] = useState<any>(null);
   const [backups, setBackups] = useState<any[]>([]);
   const [restoreName, setRestoreName] = useState<string | null>(null);
+  const [ok, setOkState] = useState('');
+  // ok объявлен ниже как useState('') — переиспользуем его
 
   const load = useCallback(() => {
     api.get('/settings').then(setS).catch((e) => setErr(e.message));
@@ -63,10 +65,21 @@ export default function Settings() {
     } catch (e: any) { setErr(e.message); }
   }
 
+  async function resetAll() {
+    if (!confirmDialog('ВНИМАНИЕ: будут удалены ВСЕ данные — дома, заказчики, собрания, платежи, задачи, сотрудники, реестры квартир, события.\n\nПеред удалением автоматически сохранится страховочная копия в разделе «Резервное копирование».\n\nПродолжить?')) return;
+    if (!confirmDialog('Точно удалить всё без возможности отмены в программе? (копия останется в папке backups)')) return;
+    setErr(''); setOk('');
+    try {
+      const r: any = await api.post('/admin/reset', {});
+      setOk('База очищена. Страховочная копия: ' + (r.backup || 'не создана') + '. Обновите страницу.');
+    } catch (e: any) { setErr(e.message); }
+  }
+
   const TABS = [
     { id: 'general', name: 'Общие настройки' },
     { id: 'types', name: 'Типы собраний' },
-    { id: 'backup', name: 'Резервное копирование' }
+    { id: 'backup', name: 'Резервное копирование' },
+    { id: 'danger', name: 'Очистка данных' }
   ];
 
   return (
@@ -159,6 +172,19 @@ export default function Settings() {
             </tbody>
           </table>
           {backups.length === 0 && <Empty text="Копий пока нет" />}
+        </Card>
+      )}
+
+      {tab === 'danger' && (
+        <Card>
+          <h3 className="font-semibold mb-2 text-rose-600">Опасная зона</h3>
+          <p className="text-sm text-slate-500 mb-4">
+            Полная очистка удаляет: дома, заказчиков, собрания (вместе с платежами и комментариями),
+            задачи и вознаграждения, сотрудников, реестры квартир, события календаря и журнал действий.
+            Остаются: настройки, типы собраний, пользователи.
+            Перед очисткой автоматически создаётся страховочная копия базы в разделе «Резервное копирование».
+          </p>
+          <button className="btn-danger" onClick={resetAll}>🗑 Очистить все данные</button>
         </Card>
       )}
 

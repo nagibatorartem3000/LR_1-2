@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, fmtMoney, fmtDate } from '../api';
-import { Card, Modal, Badge, Field, ErrorBanner, Empty } from '../ui';
+import { Card, Modal, Badge, Field, ErrorBanner, Empty, confirmDialog } from '../ui';
 
 export function MeetingForm(props: { initial?: any; onSaved: () => void }) {
   const [houses, setHouses] = useState<any[]>([]);
@@ -230,6 +230,7 @@ export default function Meetings() {
   const [types, setTypes] = useState<any[]>([]);
   const [open, setOpen] = useState(false);
   const [bulk, setBulk] = useState(false);
+  const [sel, setSel] = useState<Set<number>>(new Set());
   const [err, setErr] = useState('');
   const nav = useNavigate();
 
@@ -249,6 +250,29 @@ export default function Meetings() {
   useEffect(load, [load]);
   useEffect(() => { api.get('/meeting-types').then((d: any) => setTypes(d.items)).catch(() => {}); }, []);
 
+  function toggleSel(id: number) {
+    const s = new Set(sel);
+    if (s.has(id)) s.delete(id); else s.add(id);
+    setSel(s);
+  }
+  function toggleAllSel() {
+    if (data && sel.size === data.items.length) setSel(new Set());
+    else if (data) setSel(new Set(data.items.map((x: any) => x.id)));
+  }
+  async function deleteSelected() {
+    if (!sel.size) return;
+    if (!confirmDialog('Удалить выбранные собрания (' + sel.size + ')?\n' +
+        'Будут удалены и их платежи, задачи, комментарии. Отменить нельзя.')) return;
+    setErr('');
+    try {
+      const r: any = await api.post('/meetings/bulk-delete', { ids: Array.from(sel) });
+      setSel(new Set());
+      setErr('');
+      load();
+      alert('Удалено собраний: ' + r.deleted);
+    } catch (e: any) { setErr(e.message); }
+  }
+
   const setP = (k: string, v: string) => {
     const next: any = { q, status, result, type_id, date_from, date_to, page: '1' };
     next[k] = v;
@@ -263,6 +287,9 @@ export default function Meetings() {
           <p className="text-sm text-slate-400">Планирование и результаты</p>
         </div>
         <div className="flex gap-2">
+          {sel.size > 0 && (
+            <button className="btn-danger" onClick={deleteSelected}>🗑 Удалить выбранные ({sel.size})</button>
+          )}
           <button className="btn-secondary" onClick={() => setBulk(true)}>⚡ Массовое добавление</button>
           <button className="btn" onClick={() => setOpen(true)}>+ Добавить собрание</button>
         </div>
@@ -295,8 +322,12 @@ export default function Meetings() {
           <input type="date" className="input !w-40" value={date_from} onChange={(e) => setP('date_from', e.target.value)} />
           <input type="date" className="input !w-40" value={date_to} onChange={(e) => setP('date_to', e.target.value)} />
         </div>
-        <table className="w-full min-w-[900px]">
+        <table className="w-full min-w-[960px]">
           <thead><tr>
+            <th className="table-th !w-10">
+              <input type="checkbox" checked={!!data && data.items.length > 0 && sel.size === data.items.length}
+                onChange={toggleAllSel} title="Выбрать все на странице" />
+            </th>
             <th className="table-th">Дата</th><th className="table-th">Дом</th><th className="table-th">Тип</th>
             <th className="table-th">Стоимость</th><th className="table-th">Долг</th>
             <th className="table-th">ГЖИ</th><th className="table-th">Ответственный</th>
@@ -305,6 +336,9 @@ export default function Meetings() {
           <tbody>
             {data && data.items.map((m: any) => (
               <tr key={m.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => nav('/meetings/' + m.id)}>
+                <td className="table-td" onClick={(e) => { e.stopPropagation(); toggleSel(m.id); }}>
+                  <input type="checkbox" checked={sel.has(m.id)} onChange={() => toggleSel(m.id)} />
+                </td>
                 <td className="table-td">{fmtDate(m.date)}{m.time ? <span className="text-slate-400"> {m.time}</span> : null}</td>
                 <td className="table-td font-medium">{m.house_address}</td>
                 <td className="table-td">{m.type_name || '—'}</td>
