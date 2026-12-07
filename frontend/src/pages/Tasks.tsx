@@ -84,7 +84,7 @@ function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n:
   const [employees, setEmployees] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [sel, setSel] = useState<Set<number>>(new Set());
-  const [assign, setAssign] = useState<Record<number, number[]>>({});
+  const [assign, setAssign] = useState<Record<number, { employee_id: string; title: string }[]>>({});
   const [f, setF] = useState({ title: '', description: '', due_date: '', priority: 'normal', reward: '', comment: '' });
   const [err, setErr] = useState('');
   const [okMsg, setOkMsg] = useState('');
@@ -106,17 +106,25 @@ function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n:
     if (s.has(id)) { s.delete(id); } else { s.add(id); setAssign({ ...assign, [id]: assign[id] || [] }); }
     setSel(s);
   }
-  function toggleEmp(mid: number, eid: number) {
-    const cur = assign[mid] || [];
-    setAssign({ ...assign, [mid]: cur.includes(eid) ? cur.filter((x) => x !== eid) : [...cur, eid] });
+  function updEntry(mid: number, idx: number, patch: any) {
+    const cur = (assign[mid] || []).map((e, i) => i === idx ? { ...e, ...patch } : e);
+    setAssign({ ...assign, [mid]: cur });
+  }
+  function addEntry(mid: number) {
+    setAssign({ ...assign, [mid]: [...(assign[mid] || []), { employee_id: '', title: '' }] });
+  }
+  function delEntry(mid: number, idx: number) {
+    setAssign({ ...assign, [mid]: (assign[mid] || []).filter((_, i) => i !== idx) });
   }
   function allEmployeesToAll() {
-    const next: Record<number, number[]> = {};
-    for (const id of Array.from(sel)) next[id] = employees.map((e: any) => e.id);
+    const next: Record<number, { employee_id: string; title: string }[]> = {};
+    for (const id of Array.from(sel)) {
+      next[id] = employees.map((e: any) => ({ employee_id: String(e.id), title: '' }));
+    }
     setAssign(next);
   }
   function clearEmployeesAll() {
-    const next: Record<number, number[]> = {};
+    const next: Record<number, any[]> = {};
     for (const id of Array.from(sel)) next[id] = [];
     setAssign(next);
   }
@@ -127,7 +135,12 @@ function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n:
     if (!sel.size) { setErr('Выберите хотя бы одно собрание'); return; }
     setBusy(true);
     try {
-      const assignments = Array.from(sel).map((id) => ({ meeting_id: id, employee_ids: assign[id] || [] }));
+      const assignments = Array.from(sel).map((id) => ({
+        meeting_id: id,
+        employees: (assign[id] || [])
+          .filter((e) => e.employee_id)
+          .map((e) => ({ employee_id: e.employee_id, title: e.title || f.title })),
+      }));
       const res: any = await api.post('/tasks/bulk', { ...f, assignments });
       setOkMsg('Создано задач: ' + res.created);
       props.onSaved(res.created);
@@ -151,7 +164,7 @@ function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n:
               <option value="high">Высокий</option><option value="urgent">Срочный</option>
             </select>
           </Field>
-          <Field label="Вознаграждение на собрание, ₽ (делится между сотрудниками поровну)">
+          <Field label="Вознаграждение за задачу, ₽ (если одну задачу делают несколько человек — делится между ними)">
             <input type="number" className="input" value={f.reward} onChange={(e) => setF({ ...f, reward: e.target.value })} />
           </Field>
         </div>
@@ -180,18 +193,22 @@ function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n:
                 <span className="text-slate-400 text-xs">{fmtDate(m.date)}{m.time ? ' ' + m.time : ''}{m.title ? ' · ' + m.title : ''}</span>
               </label>
               {sel.has(m.id) && (
-                <div className="mt-2 ml-7 flex flex-wrap gap-1.5">
-                  <span className="text-xs text-slate-400 mr-1 self-center">Участники:</span>
-                  {employees.map((e: any) => (
-                    <button type="button" key={e.id} onClick={() => toggleEmp(m.id, e.id)}
-                      className={'px-2.5 py-1 rounded-full text-xs font-medium border ' +
-                        ((assign[m.id] || []).includes(e.id)
-                          ? 'bg-blue-600 text-white border-blue-600'
-                          : 'bg-white text-slate-600 border-slate-200')}>
-                      {e.full_name}
-                    </button>
+                <div className="mt-2 ml-7 space-y-1.5">
+                  {(assign[m.id] || []).map((en, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <select className="input !w-52 !py-1 !text-xs" value={en.employee_id}
+                        onChange={(e) => updEntry(m.id, idx, { employee_id: e.target.value })}>
+                        <option value="">— сотрудник —</option>
+                        {employees.map((emp: any) => <option key={emp.id} value={emp.id}>{emp.full_name}</option>)}
+                      </select>
+                      <input className="input !py-1 !text-xs flex-1" placeholder={'Задача (по умолчанию: ' + f.title + ')'}
+                        value={en.title} onChange={(e) => updEntry(m.id, idx, { title: e.target.value })} />
+                      <button type="button" className="text-rose-500 text-xs hover:underline"
+                        onClick={() => delEntry(m.id, idx)}>удалить</button>
+                    </div>
                   ))}
-                  {employees.length === 0 && <span className="text-xs text-slate-400">Сначала добавьте сотрудников</span>}
+                  <button type="button" className="text-xs text-blue-600 hover:underline"
+                    onClick={() => addEntry(m.id)}>+ Добавить сотрудника/задачу</button>
                 </div>
               )}
             </div>
@@ -199,7 +216,8 @@ function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n:
           {filtered.length === 0 && <div className="p-3 text-sm text-slate-400">Собрания не найдены</div>}
         </div>
         <p className="mt-2 text-xs text-slate-400">
-          У каждого собрания свой набор участников: можно назначить разные составы сотрудников.
+          У каждого собрания свой набор сотрудников, и каждому можно вписать свою задачу.
+          Если одну и ту же задачу делают несколько человек, вознаграждение делится между ними.
         </p>
 
         <div className="mt-6 flex justify-end gap-2">

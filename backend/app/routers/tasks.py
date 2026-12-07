@@ -107,25 +107,22 @@ def bulk_create_tasks(payload: dict = Body(...), db: Session = Depends(get_db)):
         m = db.query(Meeting).get(int(a.get("meeting_id") or 0))
         if not m:
             continue
-        emps = []
-        for e in (a.get("employee_ids") or []):
+        # записи: (employee_id, название задачи). Название можно задать индивидуально.
+        entries = []
+        for e in (a.get("employees") or []):
             try:
-                emps.append(int(e))
+                eid = int(e.get("employee_id") or 0)
             except (TypeError, ValueError):
-                pass
-        if emps:
-            per = reward_kop // len(emps)
-            for idx, eid in enumerate(emps):
-                amount = per if idx < len(emps) - 1 else reward_kop - per * (len(emps) - 1)
-                db.add(Task(title=title, description=payload.get("description") or None,
-                            house_id=m.house_id, meeting_id=m.id, assignee_id=eid,
-                            due_date=due, status=payload.get("status") or "not_started",
-                            priority=payload.get("priority") or "normal",
-                            reward_kopecks=max(0, amount),
-                            comment=payload.get("comment") or None,
-                            created_by=payload.get("_user") or "Администратор"))
-                created += 1
-        else:
+                eid = 0
+            if eid:
+                entries.append((eid, (e.get("title") or "").strip() or title))
+        if not entries:
+            for e in (a.get("employee_ids") or []):
+                try:
+                    entries.append((int(e), title))
+                except (TypeError, ValueError):
+                    pass
+        if not entries:
             db.add(Task(title=title, description=payload.get("description") or None,
                         house_id=m.house_id, meeting_id=m.id,
                         due_date=due, status=payload.get("status") or "not_started",
@@ -134,6 +131,23 @@ def bulk_create_tasks(payload: dict = Body(...), db: Session = Depends(get_db)):
                         comment=payload.get("comment") or None,
                         created_by=payload.get("_user") or "Администратор"))
             created += 1
+            continue
+        # одну и ту же задачу делают несколько человек -> вознаграждение делится между ними
+        from collections import Counter
+        counts = Counter(t for _, t in entries)
+        for task_title, cnt in counts.items():
+            holders = [eid for eid, tt in entries if tt == task_title]
+            per = reward_kop // cnt
+            for idx, eid in enumerate(holders):
+                amount = per if idx < cnt - 1 else reward_kop - per * (cnt - 1)
+                db.add(Task(title=task_title, description=payload.get("description") or None,
+                            house_id=m.house_id, meeting_id=m.id, assignee_id=eid,
+                            due_date=due, status=payload.get("status") or "not_started",
+                            priority=payload.get("priority") or "normal",
+                            reward_kopecks=max(0, amount),
+                            comment=payload.get("comment") or None,
+                            created_by=payload.get("_user") or "Администратор"))
+                created += 1
     if not created:
         raise HTTPException(400, "Не найдено ни одного выбранного собрания")
     log_activity(db, "task", None, "create",
