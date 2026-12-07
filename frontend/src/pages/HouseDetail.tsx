@@ -23,7 +23,7 @@ const REG_FIELDS: any = {
   owner_number: 'Реестровый номер',
 };
 
-function RegistryImportModal(props: { houseId: string; open: boolean; onClose: () => void; onImported: (res: any) => void }) {
+export function RegistryImportModal(props: { houseId?: string; open: boolean; onClose: () => void; onImported: (res: any) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<any>(null);
   const [rows, setRows] = useState<any[]>([]);
@@ -32,6 +32,7 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
   const [sample, setSample] = useState<any[]>([]);
   const [stage, setStage] = useState<'file' | 'map' | 'preview'>('file');
   const [multi, setMulti] = useState(false);
+  const [fixedOn, setFixedOn] = useState(!!props.houseId);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -73,7 +74,10 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
     try {
       const fd = new FormData();
       fd.append('file', file);
-      if (props.houseId) fd.append('house_id', props.houseId);
+      if (props.houseId) {
+        fd.append('house_id', props.houseId);
+        fd.append('fixed', fixedOn ? '1' : '0');
+      }
       const m = mappingOverride !== undefined ? mappingOverride : mapping;
       if (m && (m.apartment !== null && m.apartment !== undefined) && Object.keys(m).length) {
         fd.append('mapping', JSON.stringify(m));
@@ -103,6 +107,13 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
 
   function setRowHouse(i: number, houseId: string) {
     setRows(rows.map((r, j) => j === i ? { ...r, house_id: houseId ? Number(houseId) : null } : r));
+  }
+
+  function assignGroup(addr: string, houseId: string) {
+    setRows(rows.map((r) => r.excel_address === addr
+      ? { ...r, house_id: houseId ? Number(houseId) : null,
+          status: houseId ? 'matched' : 'unmatched', score: houseId ? 1 : r.score }
+      : r));
   }
 
   async function apply() {
@@ -161,6 +172,12 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
                   <input type="checkbox" checked={multi} onChange={(e) => setMulti(e.target.checked)} />
                   В файле реестры нескольких домов идут подряд (адрес дома, затем его квартиры, потом следующий дом)
                 </label>
+                {props.houseId && (
+                  <label className="flex items-center gap-2 mt-2 text-sm">
+                    <input type="checkbox" checked={fixedOn} onChange={(e) => setFixedOn(e.target.checked)} />
+                    Все строки файла относятся к этому дому (снимите галочку, если в файле несколько домов — тогда дома найдутся по адресу)
+                  </label>
+                )}
                 <label className="label mt-3">Строка заголовков (номер строки в Excel, начиная с 1)</label>
                 <input type="number" min={1} className="input !w-40" value={(mapping.header_row ?? 0) + 1}
                   onChange={(e) => setMapping({ ...mapping, header_row: Math.max(0, (parseInt(e.target.value) || 1) - 1) })} />
@@ -217,6 +234,26 @@ function RegistryImportModal(props: { houseId: string; open: boolean; onClose: (
                 )}
               </div>
             )}
+            {(() => {
+              const unmatchedAddrs = Array.from(new Set(
+                rows.filter((r: any) => r.status === 'unmatched' && r.excel_address).map((r: any) => r.excel_address)));
+              if (!unmatchedAddrs.length) return null;
+              return (
+                <div className="border border-amber-300 bg-amber-50 rounded-lg p-3">
+                  <h4 className="font-semibold text-sm mb-2">
+                    Не найдены автоматически ({unmatchedAddrs.length}) — привяжите к дому вручную
+                  </h4>
+                  <div className="max-h-40 overflow-y-auto divide-y divide-amber-200 text-xs">
+                    {unmatchedAddrs.map((addr: any) => (
+                      <div key={addr} className="flex items-center justify-between gap-3 py-1.5">
+                        <span className="truncate">{addr}</span>
+                        <span className="shrink-0"><HousePicker value={null} onChange={(v: string) => assignGroup(addr, v)} /></span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
             <div className="border border-slate-200 rounded-lg max-h-80 overflow-y-auto">
               <table className="w-full min-w-[640px] text-sm">
                 <thead className="sticky top-0 bg-white"><tr>

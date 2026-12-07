@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { api, fmtMoney } from '../api';
 import { Card, Modal, Badge, Field, ErrorBanner, Empty, confirmDialog } from '../ui';
+import { RegistryImportModal } from './HouseDetail';
 
 const MANAGEMENT_TYPES = ['УК', 'ТСЖ', 'ЖСК', 'Непосредственное управление'];
 
@@ -60,6 +61,7 @@ export default function Houses() {
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState<any>(null);
   const [open, setOpen] = useState(false);
+  const [regImport, setRegImport] = useState(false);
   const [err, setErr] = useState('');
   const nav = useNavigate();
   const q = params.get('q') || '';
@@ -83,7 +85,8 @@ export default function Houses() {
           <p className="text-sm text-slate-400">База многоквартирных домов</p>
         </div>
         <div className="flex gap-2">
-          <button className="btn-secondary" onClick={() => nav('/import')}>⬆ Импорт из Excel</button>
+          <button className="btn-secondary" onClick={() => setRegImport(true)}>⬆ Импорт реестра из Excel</button>
+          <button className="btn-secondary" onClick={() => nav('/import')}>⬆ Импорт домов</button>
           <button className="btn" onClick={() => setOpen(true)}>+ Добавить дом</button>
         </div>
       </div>
@@ -156,6 +159,9 @@ export default function Houses() {
       <Modal open={open} title="Добавить дом" onClose={() => setOpen(false)} wide>
         <HouseForm initial={EMPTY} onSaved={() => { setOpen(false); load(); }} />
       </Modal>
+
+      <RegistryImportModal houseId="" open={regImport} onClose={() => setRegImport(false)}
+        onImported={() => { setRegImport(false); load(); }} />
     </div>
   );
 }
