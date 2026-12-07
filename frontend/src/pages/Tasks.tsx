@@ -18,8 +18,8 @@ export function TaskForm(props: { initial?: any; onSaved: () => void }) {
 
   React.useEffect(() => {
     api.get('/houses?per_page=1000').then((d: any) => setHouses(d.items)).catch(() => {});
-    api.get('/meetings?per_page=200').then((d: any) => setMeetings(d.items)).catch(() => {});
-    api.get('/employees').then((d: any) => setEmployees(d.items)).catch(() => {});
+    api.get('/meetings?per_page=500').then((d: any) => setMeetings(d.items)).catch(() => {});
+    api.get('/employees?per_page=500').then((d: any) => setEmployees(d.items)).catch(() => {});
   }, []);
 
   async function save() {
@@ -45,7 +45,7 @@ export function TaskForm(props: { initial?: any; onSaved: () => void }) {
         <Field label="Дом">
           <select className="input" value={f.house_id} onChange={set('house_id')}>
             <option value="">—</option>
-            {houses.map((h: any) => <option key={h.id} value={h.id}>{h.address}</option>)}
+            {houses.map((h: any) => <option key={h.id} value={h.id}>{h.address_short || h.address}</option>)}
           </select>
         </Field>
         <Field label="Собрание">
@@ -77,28 +77,180 @@ export function TaskForm(props: { initial?: any; onSaved: () => void }) {
   );
 }
 
+/* ---------- Массовое создание задач по собраниям ---------- */
+
+function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n: number) => void }) {
+  const [meetings, setMeetings] = useState<any[]>([]);
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [search, setSearch] = useState('');
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [assign, setAssign] = useState<Record<number, number[]>>({});
+  const [f, setF] = useState({ title: '', description: '', due_date: '', priority: 'normal', reward: '', comment: '' });
+  const [err, setErr] = useState('');
+  const [okMsg, setOkMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  React.useEffect(() => {
+    if (!props.open) return;
+    setErr(''); setOkMsg(''); setSel(new Set()); setAssign({}); setSearch('');
+    setF({ title: '', description: '', due_date: '', priority: 'normal', reward: '', comment: '' });
+    api.get('/meetings?per_page=500').then((d: any) => setMeetings(d.items)).catch(() => {});
+    api.get('/employees?per_page=500').then((d: any) => setEmployees(d.items)).catch(() => {});
+  }, [props.open]);
+
+  const filtered = meetings.filter((m: any) =>
+    !search.trim() || (m.house_address + ' ' + m.title + ' ' + m.date).toLowerCase().includes(search.toLowerCase()));
+
+  function toggleMeeting(id: number) {
+    const s = new Set(sel);
+    if (s.has(id)) { s.delete(id); } else { s.add(id); setAssign({ ...assign, [id]: assign[id] || [] }); }
+    setSel(s);
+  }
+  function toggleEmp(mid: number, eid: number) {
+    const cur = assign[mid] || [];
+    setAssign({ ...assign, [mid]: cur.includes(eid) ? cur.filter((x) => x !== eid) : [...cur, eid] });
+  }
+  function allEmployeesToAll() {
+    const next: Record<number, number[]> = {};
+    for (const id of Array.from(sel)) next[id] = employees.map((e: any) => e.id);
+    setAssign(next);
+  }
+  function clearEmployeesAll() {
+    const next: Record<number, number[]> = {};
+    for (const id of Array.from(sel)) next[id] = [];
+    setAssign(next);
+  }
+
+  async function save() {
+    setErr(''); setOkMsg('');
+    if (!f.title.trim()) { setErr('Укажите название задачи'); return; }
+    if (!sel.size) { setErr('Выберите хотя бы одно собрание'); return; }
+    setBusy(true);
+    try {
+      const assignments = Array.from(sel).map((id) => ({ meeting_id: id, employee_ids: assign[id] || [] }));
+      const res: any = await api.post('/tasks/bulk', { ...f, assignments });
+      setOkMsg('Создано задач: ' + res.created);
+      props.onSaved(res.created);
+    } catch (e: any) { setErr(e.message); }
+    setBusy(false);
+  }
+
+  return (
+    <Modal open={props.open} title="Задача на несколько собраний" onClose={props.onClose} wide>
+      <div>
+        <ErrorBanner message={err} />
+        {okMsg && <div className="mb-3 rounded-lg bg-emerald-50 text-emerald-700 px-4 py-2 text-sm">{okMsg}</div>}
+        <div className="grid sm:grid-cols-2 gap-4">
+          <Field label="Название задачи *"><input className="input" value={f.title}
+            onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
+          <Field label="Срок выполнения"><input type="date" className="input" value={f.due_date}
+            onChange={(e) => setF({ ...f, due_date: e.target.value })} /></Field>
+          <Field label="Приоритет">
+            <select className="input" value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}>
+              <option value="low">Низкий</option><option value="normal">Обычный</option>
+              <option value="high">Высокий</option><option value="urgent">Срочный</option>
+            </select>
+          </Field>
+          <Field label="Вознаграждение на собрание, ₽ (делится между сотрудниками поровну)">
+            <input type="number" className="input" value={f.reward} onChange={(e) => setF({ ...f, reward: e.target.value })} />
+          </Field>
+        </div>
+        <div className="mt-3"><Field label="Описание">
+          <textarea className="input" rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field></div>
+
+        <div className="mt-5 flex items-center justify-between gap-2">
+          <label className="label !mb-0">Собрания ({sel.size} выбрано)</label>
+          <div className="flex gap-2">
+            <button type="button" className="text-xs text-blue-600 hover:underline" onClick={allEmployeesToAll}>
+              всем собраниям: все сотрудники
+            </button>
+            <button type="button" className="text-xs text-slate-500 hover:underline" onClick={clearEmployeesAll}>
+              снять сотрудников
+            </button>
+          </div>
+        </div>
+        <input className="input mt-2" placeholder="Поиск собрания по адресу или названию…"
+          value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="mt-2 border border-slate-200 rounded-lg max-h-80 overflow-y-auto divide-y divide-slate-100">
+          {filtered.map((m: any) => (
+            <div key={m.id} className="px-3 py-2 hover:bg-slate-50">
+              <label className="flex items-center gap-3 cursor-pointer text-sm">
+                <input type="checkbox" checked={sel.has(m.id)} onChange={() => toggleMeeting(m.id)} />
+                <span className="font-medium">{m.house_address || '—'}</span>
+                <span className="text-slate-400 text-xs">{fmtDate(m.date)}{m.time ? ' ' + m.time : ''}{m.title ? ' · ' + m.title : ''}</span>
+              </label>
+              {sel.has(m.id) && (
+                <div className="mt-2 ml-7 flex flex-wrap gap-1.5">
+                  <span className="text-xs text-slate-400 mr-1 self-center">Участники:</span>
+                  {employees.map((e: any) => (
+                    <button type="button" key={e.id} onClick={() => toggleEmp(m.id, e.id)}
+                      className={'px-2.5 py-1 rounded-full text-xs font-medium border ' +
+                        ((assign[m.id] || []).includes(e.id)
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-white text-slate-600 border-slate-200')}>
+                      {e.full_name}
+                    </button>
+                  ))}
+                  {employees.length === 0 && <span className="text-xs text-slate-400">Сначала добавьте сотрудников</span>}
+                </div>
+              )}
+            </div>
+          ))}
+          {filtered.length === 0 && <div className="p-3 text-sm text-slate-400">Собрания не найдены</div>}
+        </div>
+        <p className="mt-2 text-xs text-slate-400">
+          У каждого собрания свой набор участников: можно назначить разные составы сотрудников.
+        </p>
+
+        <div className="mt-6 flex justify-end gap-2">
+          <button className="btn" disabled={busy} onClick={save}>{busy ? 'Создание…' : 'Создать задачи'}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* ---------- Основная страница ---------- */
+
 export default function Tasks() {
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState<any>(null);
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [openEmp, setOpenEmp] = useState<number | null>(null);
+  const [checked, setChecked] = useState<Set<number>>(new Set());
   const [open, setOpen] = useState(false);
+  const [bulk, setBulk] = useState(false);
   const [err, setErr] = useState('');
 
   const q = params.get('q') || '';
   const status = params.get('status') || '';
   const assignee_id = params.get('assignee_id') || '';
   const meeting_id = params.get('meeting_id') || '';
-  const [employees, setEmployees] = useState<any[]>([]);
 
   const load = useCallback(() => {
     setErr('');
-    const sp = new URLSearchParams({ q, status, assignee_id, meeting_id });
+    const sp = new URLSearchParams({ q, status, assignee_id, meeting_id, per_page: '1000' });
     api.get('/tasks?' + sp.toString()).then(setData).catch((e) => setErr(e.message));
   }, [q, status, assignee_id, meeting_id]);
   useEffect(load, [load]);
-  useEffect(() => { api.get('/employees').then((d: any) => setEmployees(d.items)).catch(() => {}); }, []);
+  useEffect(() => { api.get('/employees?per_page=500').then((d: any) => setEmployees(d.items)).catch(() => {}); }, []);
 
   const items = data ? data.items : [];
   const doneCount = items.filter((t: any) => t.status === 'completed').length;
+
+  // группировка по сотрудникам
+  const groups: { key: number; name: string; tasks: any[] }[] = [];
+  const byKey: Record<number, any[]> = {};
+  for (const t of items) {
+    const k = t.assignee_id || 0;
+    if (!byKey[k]) { byKey[k] = []; }
+    byKey[k].push(t);
+  }
+  for (const e of employees) {
+    if (byKey[e.id]) groups.push({ key: e.id, name: e.full_name, tasks: byKey[e.id] });
+    if (byKey[0] && e === employees[employees.length - 1]) groups.push({ key: 0, name: 'Без исполнителя', tasks: byKey[0] });
+  }
+  if (byKey[0] && employees.length === 0) groups.push({ key: 0, name: 'Без исполнителя', tasks: byKey[0] });
 
   function removeTask(t: any) {
     if (!confirmDialog('Удалить задачу «' + t.title + '»?')) return;
@@ -110,14 +262,38 @@ export default function Tasks() {
     api.post('/tasks/' + t.id + '/complete', {}).then(load).catch((e) => setErr(e.message));
   }
 
+  function toggleCheck(id: number) {
+    const s = new Set(checked);
+    if (s.has(id)) s.delete(id); else s.add(id);
+    setChecked(s);
+  }
+
+  async function bulkComplete(ids: number[]) {
+    if (!ids.length) return;
+    if (!confirmDialog('Отметить выполненными задач: ' + ids.length + '? Будут начислены вознаграждения.')) return;
+    setErr('');
+    try {
+      await api.post('/tasks/bulk-complete', { ids });
+      setChecked(new Set());
+      load();
+    } catch (e: any) { setErr(e.message); }
+  }
+
+  const empTasks = openEmp !== null ? (byKey[openEmp] || []) : [];
+  const empName = openEmp !== null ? (groups.find((g) => g.key === openEmp)?.name || '') : '';
+  const empOpen = empTasks.filter((t: any) => t.status !== 'completed' && t.status !== 'canceled');
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Задачи</h1>
-          <p className="text-sm text-slate-400">Контроль выполнения задач</p>
+          <p className="text-sm text-slate-400">Контроль выполнения задач по сотрудникам</p>
         </div>
-        <button className="btn" onClick={() => setOpen(true)}>+ Добавить задачу</button>
+        <div className="flex gap-2">
+          <button className="btn-secondary" onClick={() => setBulk(true)}>⚡ Задача на несколько собраний</button>
+          <button className="btn" onClick={() => setOpen(true)}>+ Добавить задачу</button>
+        </div>
       </div>
 
       <ErrorBanner message={err} />
@@ -128,6 +304,84 @@ export default function Tasks() {
         <StatCard icon="⏳" label="Открытых" value={String(data ? data.total - doneCount : '…')} tone="amber" />
       </div>
 
+      {/* Карточки сотрудников */}
+      <Card>
+        <h3 className="font-semibold mb-3">Задачи по сотрудникам</h3>
+        {groups.length ? (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {groups.map((g) => {
+              const openN = g.tasks.filter((t: any) => t.status !== 'completed' && t.status !== 'canceled').length;
+              const active = openEmp === g.key;
+              return (
+                <button key={g.key} onClick={() => { setOpenEmp(active ? null : g.key); setChecked(new Set()); }}
+                  className={'text-left rounded-xl border p-4 transition hover:shadow ' +
+                    (active ? 'border-blue-500 bg-blue-50/60' : 'border-slate-200 bg-white')}>
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-semibold shrink-0">
+                      {(g.name || '?').slice(0, 1).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-medium truncate">{g.name}</div>
+                      <div className="text-xs text-slate-400">
+                        Задач: {g.tasks.length} · открытых: <b className={openN ? 'text-amber-600' : 'text-emerald-600'}>{openN}</b>
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        ) : <Empty text={data && data.total ? '' : 'Задач пока нет'} />}
+        {data && data.total && !groups.length && <Empty text="Нет задач с исполнителями" />}
+      </Card>
+
+      {/* Задачи выбранного сотрудника */}
+      {openEmp !== null && (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 className="font-semibold">Задачи: {empName} ({empTasks.length})</h3>
+            <div className="flex gap-2">
+              {checked.size > 0 && (
+                <button className="btn" onClick={() => bulkComplete(Array.from(checked))}>
+                  ✅ Выполнить выбранные ({checked.size})
+                </button>
+              )}
+              {empOpen.length > 0 && (
+                <button className="btn-secondary" onClick={() => bulkComplete(empOpen.map((t: any) => t.id))}>
+                  ✅ Выполнить все ({empOpen.length})
+                </button>
+              )}
+              <button className="btn-secondary" onClick={() => { setOpenEmp(null); setChecked(new Set()); }}>Закрыть</button>
+            </div>
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {empTasks.map((t: any) => (
+              <li key={t.id} className="py-2.5 flex items-center gap-3">
+                {t.status !== 'completed' && t.status !== 'canceled' && (
+                  <input type="checkbox" checked={checked.has(t.id)} onChange={() => toggleCheck(t.id)} />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium truncate">{t.title}</div>
+                  <div className="text-xs text-slate-400">
+                    {t.house_address && <Link className="text-blue-600" to={'/houses/' + t.house_id}>{t.house_address}</Link>}
+                    {t.meeting_id && <span> · <Link className="text-blue-600" to={'/meetings/' + t.meeting_id}>собрание №{t.meeting_id}</Link></span>}
+                    {t.due_date ? ' · срок ' + fmtDate(t.due_date) : ''}
+                    {' · ' + fmtMoney(t.reward)}
+                  </div>
+                </div>
+                <Badge kind="task" value={t.status} />
+                {t.status !== 'completed' && t.status !== 'canceled' && (
+                  <button className="btn-secondary !py-1 !px-3 text-xs" onClick={() => complete(t)}>Выполнить</button>
+                )}
+                <button className="text-rose-500 text-xs hover:underline" onClick={() => removeTask(t)}>удалить</button>
+              </li>
+            ))}
+          </ul>
+          {empTasks.length === 0 && <Empty text="У сотрудника нет задач" />}
+        </Card>
+      )}
+
+      {/* Все задачи (таблица) */}
       <Card className="!p-0 overflow-x-auto">
         <div className="flex flex-wrap gap-2 p-4">
           <input className="input !w-56" placeholder="Поиск…" defaultValue={q}
@@ -180,6 +434,8 @@ export default function Tasks() {
       <Modal open={open} title="Добавить задачу" onClose={() => setOpen(false)} wide>
         <TaskForm initial={null} onSaved={() => { setOpen(false); load(); }} />
       </Modal>
+
+      <BulkTaskModal open={bulk} onClose={() => setBulk(false)} onSaved={(n: number) => { setBulk(false); load(); alert('Создано задач: ' + n); }} />
     </div>
   );
 }
