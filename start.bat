@@ -68,10 +68,17 @@ if not exist frontend\dist\index.html (
   cd frontend
   call npm run build
   if errorlevel 1 (
-    echo Build failed. Cleaning node_modules and retrying once...
+    echo Build failed. Cleaning npm cache, node_modules and retrying once...
     rd /s /q node_modules
     if exist package-lock.json del /f /q package-lock.json
+    call npm cache clean --force
     call npm install --no-audit --no-fund
+    if not exist node_modules\scheduler\package.json (
+      echo [ERROR] Package scheduler is broken even after clean install.
+      cd ..
+      pause
+      exit /b 1
+    )
     call npm run build
     if errorlevel 1 (
       echo [ERROR] npm build failed again. Send a screenshot of this window.
