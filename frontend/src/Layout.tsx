@@ -30,10 +30,10 @@ export default function Layout(props: { children: any }) {
       <aside className={'fixed lg:static z-40 inset-y-0 left-0 w-60 bg-white border-r border-slate-100 ' +
         'flex flex-col transition-transform lg:translate-x-0 ' + (open ? 'translate-x-0' : '-translate-x-full')}>
         <div className="px-5 py-5 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold">М</div>
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-700 to-slate-900 text-white flex items-center justify-center text-xl" title="Собрания">🏚️</div>
           <div>
-            <div className="font-semibold">МКД ПРО</div>
-            <div className="text-[10px] text-slate-400">Управление. Аналитика. Результат.</div>
+            <div className="font-semibold">Собрания</div>
+            <div className="text-[10px] text-slate-400">Учёт собраний МКД</div>
           </div>
         </div>
         <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
