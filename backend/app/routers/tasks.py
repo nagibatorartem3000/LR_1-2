@@ -125,7 +125,7 @@ def update_task(task_id: int, payload: dict = Body(...), db: Session = Depends(g
         t.status_changed_by = payload.get("_user") or "Администратор"
         if t.status == "completed" and old != "completed":
             t.completed_at = datetime.utcnow()
-            if t.assignee_id:
+            if t.assignee_id and not t.rewards:
                 db.add(TaskReward(task_id=t.id, employee_id=t.assignee_id,
                                   amount_kopecks=t.reward_kopecks))
             log_activity(db, "task", t.id, "status",

@@ -80,6 +80,23 @@ def apply_works(payload: dict = Body(...), db: Session = Depends(get_db)):
     if emp_id and not emp:
         raise HTTPException(400, "Сотрудник не найден")
 
+    # несколько исполнителей: вознаграждение делится поровну автоматически
+    employee_ids = []
+    for eid in (payload.get("employee_ids") or []):
+        try:
+            i = int(eid)
+        except (ValueError, TypeError):
+            continue
+        if i and i not in employee_ids:
+            employee_ids.append(i)
+    team = db.query(Employee).filter(Employee.id.in_(employee_ids)).all() if employee_ids else []
+    if employee_ids and len(team) != len(employee_ids):
+        raise HTTPException(400, "Один из выбранных сотрудников не найден")
+
+    # ручная корректировка: своя сумма (₽) или свой процент вместо типового
+    override_reward = payload.get("override_reward")
+    override_percent = payload.get("override_percent")
+
     created = 0
     user = payload.get("_user") or "Администратор"
     for mid, m in meetings.items():
@@ -90,21 +107,49 @@ def apply_works(payload: dict = Body(...), db: Session = Depends(get_db)):
                    .first())
             if dup:
                 continue  # не создаём дубликаты одной и той же работы по собранию
-            assignee = m.responsible_id if (m.responsible_id and not override) else None
+            assignee = m.responsible_id if (m.responsible_id and not override and not team) else None
             if override and emp:
                 assignee = emp.id
-            reward = int(round(m.cost_kopecks * (w.percent or 0) / 100.0))
+            if team:
+                assignee = team[0].id
+            if override_reward not in (None, ""):
+                try:
+                    reward = int(round(float(str(override_reward).replace(",", ".")) * 100))
+                except ValueError:
+                    raise HTTPException(400, "Некорректная сумма вознаграждения")
+                desc_extra = "сумма задана вручную"
+            elif override_percent not in (None, ""):
+                try:
+                    reward = int(round(m.cost_kopecks * float(str(override_percent).replace(",", ".")) / 100.0))
+                except ValueError:
+                    raise HTTPException(400, "Некорректный процент")
+                desc_extra = "процент задан вручную (" + str(override_percent) + "%)"
+            else:
+                reward = int(round(m.cost_kopecks * (w.percent or 0) / 100.0))
+                desc_extra = str(w.percent) + "% от стоимости собрания"
             t = Task(title=title, house_id=m.house_id, meeting_id=mid,
                      assignee_id=assignee, reward_kopecks=reward,
                      priority="normal", created_by=user,
-                     description="Массовое назначение: вид работы '" + w.name
-                                 + "' (" + str(w.percent) + "% от стоимости собрания)")
+                     description="Массовое назначение: вид работы '" + w.name + "' (" + desc_extra + ")")
             db.add(t)
             db.flush()
+            # делёж между исполнителями поровну
+            if team:
+                n = len(team)
+                base = reward // n
+                remainder = reward - base * n
+                for idx_e, e in enumerate(team):
+                    amount = base + (remainder if idx_e == 0 else 0)
+                    db.add(TaskReward(task_id=t.id, employee_id=e.id,
+                                      amount_kopecks=amount, paid=False))
             created += 1
+            who = ", ".join(e.full_name for e in team) if team else (emp.full_name if emp else "не назначен")
+            split_note = (" (разделено поровну на " + str(n) + " чел.: " +
+                          ", ".join(str((reward // n + (remainder if i == 0 else 0)) / 100) + " руб."
+                                    for i, e2 in enumerate(team)) + ")") if len(team) > 1 else ""
             log_activity(db, "task", t.id, "create",
                          "Массово создана задача: " + title
                          + ". Вознаграждение: " + str(reward / 100) + " руб."
-                         + (", исполнитель: " + emp.full_name if emp else ""), user)
+                         + (", исполнители: " + who + split_note if team else (", исполнитель: " + who)), user)
     db.commit()
     return {"created": created}
