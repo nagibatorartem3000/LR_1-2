@@ -8,7 +8,7 @@ from sqlalchemy import text
 from .database import Base, engine, SessionLocal
 from .routers import registry
 from .routers import (houses, meetings, employees, tasks, payments,
-                      dashboard, core, import_xlsx, backup_router, works)
+                      dashboard, core, import_xlsx, backup_router, works, reports)
 from .services.seed import seed
 from .services.backup import auto_backup
 
@@ -28,6 +28,7 @@ app.include_router(payments.router)
 app.include_router(dashboard.router)
 app.include_router(core.router)
 app.include_router(works.router)
+app.include_router(reports.router)
 app.include_router(import_xlsx.router)
 app.include_router(backup_router.router)
 
