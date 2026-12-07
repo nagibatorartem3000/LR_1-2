@@ -8,9 +8,27 @@ export function MeetingForm(props: { initial?: any; onSaved: () => void }) {
   const [types, setTypes] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
   const [companies, setCompanies] = useState<any[]>([]);
-  const [f, setF] = useState(props.initial || { title: '', house_id: '', type_id: '', date: '', time: '',
-    gzhi_date: '', cost: '', comment: '', responsible_id: '', company_id: '',
-    status: 'scheduled', employee_ids: [] as number[] });
+  const [f, setF] = useState(() => {
+    const base: any = { title: '', house_id: '', type_id: '', date: '', time: '',
+      gzhi_date: '', cost: '', comment: '', responsible_id: '', company_id: '',
+      status: 'scheduled', employee_ids: [] as number[] };
+    const ini = props.initial;
+    if (ini && ini.id) {
+      base.title = ini.title || '';
+      base.house_id = ini.house_id ? String(ini.house_id) : '';
+      base.type_id = ini.type_id ? String(ini.type_id) : '';
+      base.date = ini.date || '';
+      base.time = ini.time || '';
+      base.gzhi_date = ini.gzhi_date || '';
+      base.cost = ini.cost != null ? String(ini.cost) : '';
+      base.comment = ini.comment || '';
+      base.responsible_id = ini.responsible_id ? String(ini.responsible_id) : '';
+      base.company_id = ini.company_id ? String(ini.company_id) : '';
+      base.status = ini.db_status || ini.status || 'scheduled';
+      base.employee_ids = (ini.employees || []).map((e: any) => e.id);
+    }
+    return base;
+  });
   const [err, setErr] = useState('');
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
 
@@ -117,6 +135,7 @@ function BulkMeetingModal(props: { open: boolean; onClose: () => void; onSaved: 
   const [f, setF] = useState({ type_id: '', date: '', start_time: '18:00', cost: '',
     company_id: '', responsible_id: '', comment: '' });
   const [sel, setSel] = useState<Set<number>>(new Set());
+  const [durations, setDurations] = useState<Record<number, number>>({});
   const [err, setErr] = useState('');
   const [okMsg, setOkMsg] = useState('');
 
@@ -138,12 +157,17 @@ function BulkMeetingModal(props: { open: boolean; onClose: () => void; onSaved: 
     else setSel(new Set(houses.map((h: any) => h.id)));
   };
 
-  // Предпросмотр времён: шаг 30 минут
-  const times = Array.from(sel).map((_, i) => {
+  // Предпросмотр времён: у каждого собрания своя длительность (по умолчанию 30 мин)
+  const times = (() => {
     const [hh, mm] = (f.start_time || '18:00').split(':').map(Number);
-    let total = hh * 60 + mm + i * 30;
-    return Math.floor(total / 60) % 24 + ':' + String(total % 60).padStart(2, '0');
-  });
+    let total = hh * 60 + mm;
+    const out: string[] = [];
+    for (const id of Array.from(sel)) {
+      out.push(Math.floor(total / 60) % 24 + ':' + String(total % 60).padStart(2, '0'));
+      total += durations[id] || 30;
+    }
+    return out;
+  })();
 
   async function save() {
     setErr(''); setOkMsg('');
@@ -152,7 +176,8 @@ function BulkMeetingModal(props: { open: boolean; onClose: () => void; onSaved: 
       if (!f.type_id) throw new Error('Выберите тип собрания');
       if (sel.size === 0) throw new Error('Выберите хотя бы один дом');
       const res: any = await api.post('/meetings/bulk', {
-        ...f, house_ids: Array.from(sel), employee_ids: [] });
+        ...f, employee_ids: [],
+        items: Array.from(sel).map((id) => ({ house_id: id, duration: durations[id] || 30 })) });
       setOkMsg('Создано собраний: ' + res.created);
       props.onSaved();
     } catch (e: any) { setErr(e.message); }
@@ -197,7 +222,7 @@ function BulkMeetingModal(props: { open: boolean; onClose: () => void; onSaved: 
           </Field>
         </div>
         <div className="mt-3 text-xs text-slate-500">
-          Времена назначатся автоматически шагом 30 минут: {sel.size ? times.join(', ') + (sel.size > times.length ? '…' : '') : 'выберите дома, чтобы увидеть расписание'}
+          Времена назначатся автоматически (длительность можно задать для каждого дома): {sel.size ? times.join(', ') + (sel.size > times.length ? '…' : '') : 'выберите дома, чтобы увидеть расписание'}
         </div>
         <div className="mt-4">
           <div className="flex items-center justify-between mb-2">
@@ -208,10 +233,22 @@ function BulkMeetingModal(props: { open: boolean; onClose: () => void; onSaved: 
           </div>
           <div className="border border-slate-200 rounded-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
             {houses.map((h: any) => (
-              <label key={h.id} className="flex items-center gap-3 px-3 py-2 hover:bg-slate-50 cursor-pointer text-sm">
-                <input type="checkbox" checked={sel.has(h.id)} onChange={() => toggleHouse(h.id)} />
-                <span>{h.address_short || h.address}</span>
-              </label>
+              <div key={h.id} className="flex items-center gap-3 px-3 py-2 hover:bg-slate-50 text-sm">
+                <label className="flex items-center gap-3 cursor-pointer flex-1">
+                  <input type="checkbox" checked={sel.has(h.id)} onChange={() => toggleHouse(h.id)} />
+                  <span>{h.address_short || h.address}</span>
+                </label>
+                {sel.has(h.id) && (
+                  <select className="input !w-28 !py-1 !text-xs"
+                    value={durations[h.id] || 30}
+                    onChange={(e) => setDurations({ ...durations, [h.id]: Number(e.target.value) })}>
+                    <option value={30}>30 минут</option>
+                    <option value={60}>1 час</option>
+                    <option value={90}>1,5 часа</option>
+                    <option value={120}>2 часа</option>
+                  </select>
+                )}
+              </div>
             ))}
             {houses.length === 0 && <div className="p-3 text-sm text-slate-400">Сначала добавьте дома</div>}
           </div>

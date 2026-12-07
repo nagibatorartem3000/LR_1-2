@@ -63,7 +63,7 @@ export default function Analytics() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
         <StatCard icon="📋" label="Всего собраний" value={String(s.meetings_total)} tone="blue" />
         <StatCard icon="✅" label="Успешных собраний" value={String(s.meetings_success)} tone="green" />
         <StatCard icon="❌" label="Неуспешных собраний" value={String(s.meetings_failure)} tone="red" />
