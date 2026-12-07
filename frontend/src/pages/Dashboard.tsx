@@ -40,6 +40,39 @@ function EventModal(props: { date: string; open: boolean; onClose: () => void; o
   );
 }
 
+function DayModal(props: { date: string; open: boolean; events: any; onClose: () => void; onAdd: () => void }) {
+  const all: { label: string; kind: string; ref: any }[] = [];
+  const ev = props.events || {};
+  for (const k of ['meeting', 'gzhi', 'call', 'custom']) {
+    for (const e of (ev[k] || [])) all.push({ label: e.label, kind: k, ref: e.ref });
+  }
+  return (
+    <Modal open={props.open} title={'События на ' + fmtDate(props.date)} onClose={props.onClose}>
+      <div>
+        {all.length ? (
+          <ul className="space-y-2">
+            {all.map((e, i) => (
+              <li key={i} className="flex items-start gap-2 text-sm border-t border-slate-100 pt-2">
+                <span className={'w-2.5 h-2.5 rounded-full mt-1.5 shrink-0 ' + ({
+                  meeting: 'bg-rose-400', gzhi: 'bg-blue-400',
+                  call: 'bg-emerald-400', custom: 'bg-amber-400' } as any)[e.kind]} />
+                <div className="min-w-0">
+                  {e.kind === 'custom'
+                    ? <span className="text-slate-700">{e.label}</span>
+                    : <Link to={'/meetings/' + e.ref} className="text-blue-600 hover:underline">{e.label}</Link>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : <Empty text="В этот день событий нет" />}
+        <div className="mt-5 flex justify-end">
+          <button className="btn" onClick={props.onAdd}>+ Добавить событие</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export default function Dashboard() {
   const today = new Date();
   const iso = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -47,7 +80,7 @@ export default function Dashboard() {
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState('');
   const [addDate, setAddDate] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [dayView, setDayView] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setErr('');
@@ -69,12 +102,6 @@ export default function Dashboard() {
   for (let i = 0; i < startOffset; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) cells.push(ym + '-' + String(d).padStart(2, '0'));
 
-  // по умолчанию показываем 2 недели (с текущей недели), остальное — по клику
-  const totalWeeks = Math.ceil((startOffset + daysInMonth) / 7);
-  const weekOfToday = Math.floor((today.getDate() + startOffset - 1) / 7);
-  const startWeek = expanded ? 0 : Math.min(weekOfToday, Math.max(0, totalWeeks - 2));
-  const visibleCells = expanded ? cells : cells.slice(startWeek * 7, startWeek * 7 + 14);
-
   const ev = (data && data.events) || {};
 
   return (
@@ -95,14 +122,14 @@ export default function Dashboard() {
       <ErrorBanner message={err} />
 
       <div className="grid lg:grid-cols-3 gap-4 items-start">
-        {/* Компактный календарь */}
+        {/* Календарь на весь месяц, компактные клетки */}
         <div className="lg:col-span-2">
           <div className="flex gap-3 text-xs text-slate-500 flex-wrap mb-2">
             <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-rose-300" /> Собрание</span>
             <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-blue-300" /> Сдача в ГЖИ</span>
             <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-emerald-300" /> Можно звонить</span>
             <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-amber-300" /> Своё событие</span>
-            <span className="text-slate-400">· нажмите на день, чтобы добавить событие</span>
+            <span className="text-slate-400">· нажмите на день, чтобы посмотреть события</span>
           </div>
           <Card className="!p-0">
             <div className="grid grid-cols-7 border-b border-slate-100">
@@ -111,7 +138,7 @@ export default function Dashboard() {
               ))}
             </div>
             <div className="grid grid-cols-7">
-              {visibleCells.map((cellIso, i) => {
+              {cells.map((cellIso, i) => {
                 const dayEvents = cellIso ? ev[cellIso] : null;
                 const isToday = cellIso === iso(today);
                 const count = dayEvents
@@ -120,9 +147,8 @@ export default function Dashboard() {
                   : 0;
                 return (
                   <button key={i}
-                    onClick={() => cellIso && setAddDate(cellIso)}
-                    title={cellIso ? 'Добавить событие на ' + fmtDate(cellIso) : ''}
-                    className={'relative min-h-[64px] border-b border-r border-slate-100 p-1 text-left align-top ' +
+                    onClick={() => cellIso && setDayView(cellIso)}
+                    className={'relative min-h-[56px] border-b border-r border-slate-100 p-1 text-left align-top ' +
                       (cellIso ? 'hover:bg-blue-50 cursor-pointer' : 'bg-slate-50/50')}>
                     {cellIso && (
                       <div className={'text-[11px] ' + (isToday
@@ -148,12 +174,6 @@ export default function Dashboard() {
                   </button>
                 );
               })}
-            </div>
-            <div className="border-t border-slate-100 p-2 text-center">
-              <button className="text-xs text-blue-600 hover:underline"
-                onClick={() => setExpanded(!expanded)}>
-                {expanded ? '▲ Свернуть (2 недели)' : '▼ Показать весь месяц'}
-              </button>
             </div>
           </Card>
         </div>
@@ -226,6 +246,11 @@ export default function Dashboard() {
         </Card>
       </div>
 
+      {dayView && (
+        <DayModal date={dayView} open={!!dayView} events={ev[dayView]}
+          onClose={() => setDayView(null)}
+          onAdd={() => { setAddDate(dayView); setDayView(null); }} />
+      )}
       {addDate && (
         <EventModal date={addDate} open={!!addDate}
           onClose={() => setAddDate(null)}
