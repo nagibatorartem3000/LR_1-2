@@ -1,3 +1,5 @@
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
@@ -6,6 +8,24 @@ from ..models import House, ManagementCompany, Meeting, Task, ActivityLog, Apart
 from ..utils import log_activity, require
 
 router = APIRouter(prefix="/api/houses", tags=["houses"])
+
+_SKIP_TOKENS = {"обл", "область", "автономный", "автономная", "край", "респ", "республика",
+                "г", "город", "г.", "р-н", "район", "с", "село", "дер", "деревня",
+                "п", "пос", "поселок", "посёлок", "снт", "кт"}
+
+
+def short_address(addr):
+    """Короткий адрес: улица (проезд) и номер дома, без индекса, области и города."""
+    s = str(addr or "").strip()
+    s = re.sub(r"^\d{6}\s*,?\s*", "", s)  # почтовый индекс в начале
+    parts = [p.strip() for p in s.split(",") if p.strip()]
+    keep = []
+    for p in parts:
+        toks = re.sub(r"[^0-9a-zа-яё\-\s]", " ", p.lower().replace("ё", "е")).split()
+        if toks and (toks[0] in _SKIP_TOKENS or any(t in _SKIP_TOKENS for t in toks[:2])):
+            continue
+        keep.append(p)
+    return ", ".join(keep) if keep else s
 
 HOUSE_FIELDS = ["external_id", "address", "area", "apartments", "floors",
                 "management_type", "phone", "comment", "status"]
@@ -31,6 +51,7 @@ def company_from_payload(db: Session, payload: dict):
 def house_dict(h: House):
     return {
         "id": h.id, "external_id": h.external_id, "address": h.address,
+        "address_short": short_address(h.address),
         "company_id": h.company_id,
         "company_name": h.company.name if h.company else "",
         "management_type": h.management_type or "",
