@@ -43,28 +43,31 @@ export function Modal(props: { open: boolean; title: string; onClose: () => void
 }
 
 const STATUS_LABELS: any = {
-  house: { potential: 'Потенциальный', active: 'В работе', archived: 'Архивный' },
+  house: { potential: 'Потенциальный', active: 'В работе', done: 'Проведено собрание', archived: 'Архивный' },
   meeting: { scheduled: 'Запланировано', preparation: 'Подготовка', in_work: 'В работе',
              done: 'Проведено', completed: 'Завершено', canceled: 'Отменено' },
   task: { not_started: 'Не начата', in_work: 'В работе', waiting: 'Ожидает',
           completed: 'Выполнена', canceled: 'Отменена' },
   priority: { low: 'Низкий', normal: 'Обычный', high: 'Высокий', urgent: 'Срочный' },
-  result: { success: 'Успешное', failure: 'Неуспешное' }
+  result: { success: 'Успешное', failure: 'Неуспешное' },
+  gzhi: { submitted: 'Сдано', accepted: 'Принято', rejected: 'Отказано', suspended: 'Приостановлено' }
 };
 
 const STATUS_COLORS: any = {
   potential: 'bg-amber-100 text-amber-700', active: 'bg-emerald-100 text-emerald-700',
-  archived: 'bg-slate-100 text-slate-500',
+  done: 'bg-violet-100 text-violet-700', archived: 'bg-slate-100 text-slate-500',
   scheduled: 'bg-blue-100 text-blue-700', preparation: 'bg-indigo-100 text-indigo-700',
   in_work: 'bg-blue-100 text-blue-700', done: 'bg-violet-100 text-violet-700',
   completed: 'bg-emerald-100 text-emerald-700', canceled: 'bg-rose-100 text-rose-600',
   not_started: 'bg-slate-100 text-slate-600', waiting: 'bg-amber-100 text-amber-700',
   low: 'bg-slate-100 text-slate-600', normal: 'bg-blue-100 text-blue-700',
   high: 'bg-amber-100 text-amber-700', urgent: 'bg-rose-100 text-rose-600',
-  success: 'bg-emerald-100 text-emerald-700', failure: 'bg-rose-100 text-rose-600'
+  success: 'bg-emerald-100 text-emerald-700', failure: 'bg-rose-100 text-rose-600',
+  submitted: 'bg-blue-100 text-blue-700', accepted: 'bg-emerald-100 text-emerald-700',
+  rejected: 'bg-rose-100 text-rose-600', suspended: 'bg-amber-100 text-amber-700'
 };
 
-export function Badge(props: { kind: 'house' | 'meeting' | 'task' | 'priority' | 'result'; value?: string }) {
+export function Badge(props: { kind: 'house' | 'meeting' | 'task' | 'priority' | 'result' | 'gzhi'; value?: string }) {
   if (!props.value) return <span className="text-slate-300">—</span>;
   return (
     <span className={'badge ' + (STATUS_COLORS[props.value] || 'bg-slate-100 text-slate-600')}>

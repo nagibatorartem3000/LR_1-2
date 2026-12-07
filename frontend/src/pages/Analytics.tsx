@@ -20,14 +20,15 @@ const PERIODS = [
 export default function Analytics() {
   const [data, setData] = useState<any>(null);
   const [period, setPeriod] = useState('all');
+  const [recentLimit, setRecentLimit] = useState(10);
   const [repFrom, setRepFrom] = useState('');
   const [repTo, setRepTo] = useState('');
   const [err, setErr] = useState('');
 
   useEffect(() => {
     setErr('');
-    api.get('/dashboard?period=' + period).then(setData).catch((e) => setErr(e.message));
-  }, [period]);
+    api.get('/dashboard?period=' + period + '&limit=' + recentLimit).then(setData).catch((e) => setErr(e.message));
+  }, [period, recentLimit]);
 
   if (err) return <ErrorBanner message={err} />;
   if (!data) return <div className="text-slate-400 text-sm">Загрузка…</div>;
@@ -68,16 +69,13 @@ export default function Analytics() {
         <StatCard icon="❌" label="Неуспешных собраний" value={String(s.meetings_failure)} tone="red" />
         <StatCard icon="📈" label="Конверсия" value={s.conversion + '%'} tone="violet" />
         <StatCard icon="🏢" label="Всего домов" value={String(s.houses_total)} tone="teal" />
-        <StatCard icon="🏢" label="Домов в работе" value={String(s.houses_active)} tone="green" />
         <StatCard icon="⏳" label="Активных собраний" value={String(s.meetings_active)} tone="amber" />
         <StatCard icon="🗂" label="Незавершённых задач" value={String(s.tasks_open)} tone="red" />
         <StatCard icon="💵" label="Начислено" value={fmtMoney(s.accrued)} tone="blue" />
         <StatCard icon="💰" label="Получено" value={fmtMoney(s.received)} tone="green" />
         <StatCard icon="⭕" label="Задолженность" value={fmtMoney(s.debt)} tone="red" />
-        <StatCard icon="🎁" label="Вознаграждения" value={fmtMoney(s.rewards)} tone="amber" />
         <StatCard icon="📅" label="Заработок за месяц" value={fmtMoney(s.month_earnings)} tone="green" />
         <StatCard icon="🗓" label="Заработок за год" value={fmtMoney(s.year_earnings)} tone="blue" />
-        <StatCard icon="📊" label="Чистый результат" value={fmtMoney(s.net)} tone="violet" />
         <StatCard icon="🧾" label="Налоговая ставка" value={s.tax_rate + '%'} tone="teal" />
       </div>
 
@@ -94,8 +92,8 @@ export default function Analytics() {
                   <stop offset="0%" stopColor="#34d399" /><stop offset="100%" stopColor="#059669" />
                 </linearGradient>
               </defs>
-              <CartesianGrid vertical={false} stroke="#f1f5f9" />
               <BarChart data={m} barGap={2}>
+                <CartesianGrid vertical={false} stroke="#f1f5f9" />
                 <XAxis dataKey="name" fontSize={11} tickLine={false} axisLine={false} />
                 <YAxis fontSize={11} allowDecimals={false} tickLine={false} axisLine={false} width={30} />
                 <Tooltip {...CHART_TOOLTIP} cursor={{ fill: 'rgba(59,130,246,0.06)' }} />
@@ -118,7 +116,6 @@ export default function Analytics() {
                 </linearGradient>
               </defs>
               <AreaChart data={m}>
-                <defs />
                 <CartesianGrid vertical={false} stroke="#f1f5f9" />
                 <XAxis dataKey="name" fontSize={11} tickLine={false} axisLine={false} />
                 <YAxis fontSize={11} tickLine={false} axisLine={false} width={54} />
@@ -196,7 +193,7 @@ export default function Analytics() {
           <h3 className="font-semibold mb-4">Последние события</h3>
           {data.recent.length ? (
             <ul className="space-y-3">
-              {data.recent.map((r: any) => (
+              {data.recent.slice(0, recentLimit).map((r: any) => (
                 <li key={r.id} className="flex gap-3 text-sm">
                   <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 shrink-0" />
                   <div>
@@ -207,6 +204,11 @@ export default function Analytics() {
               ))}
             </ul>
           ) : <Empty text="Событий пока нет" />}
+          {data.recent.length >= recentLimit && (
+            <button className="btn-secondary mt-3 w-full" onClick={() => setRecentLimit((l) => l + 10)}>
+              Показать ещё 10
+            </button>
+          )}
         </Card>
       </div>
     </div>

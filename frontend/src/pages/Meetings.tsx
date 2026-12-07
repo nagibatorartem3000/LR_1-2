@@ -52,7 +52,7 @@ export function MeetingForm(props: { initial?: any; onSaved: () => void }) {
         <Field label="Дом *">
           <select className="input" value={f.house_id} onChange={set('house_id')}>
             <option value="">— выберите дом —</option>
-            {houses.map((h: any) => <option key={h.id} value={h.id}>{h.address}</option>)}
+            {houses.map((h: any) => <option key={h.id} value={h.id}>{h.address_short || h.address}</option>)}
           </select>
         </Field>
         <Field label="Заказчик">
@@ -210,7 +210,7 @@ function BulkMeetingModal(props: { open: boolean; onClose: () => void; onSaved: 
             {houses.map((h: any) => (
               <label key={h.id} className="flex items-center gap-3 px-3 py-2 hover:bg-slate-50 cursor-pointer text-sm">
                 <input type="checkbox" checked={sel.has(h.id)} onChange={() => toggleHouse(h.id)} />
-                <span>{h.address}</span>
+                <span>{h.address_short || h.address}</span>
               </label>
             ))}
             {houses.length === 0 && <div className="p-3 text-sm text-slate-400">Сначала добавьте дома</div>}
@@ -349,7 +349,10 @@ export default function Meetings() {
                 <td className="table-td">{m.type_name || '—'}</td>
                 <td className="table-td">{fmtMoney(m.cost)}</td>
                 <td className={'table-td ' + (m.debt > 0 ? 'text-rose-600' : 'text-slate-400')}>{fmtMoney(m.debt)}</td>
-                <td className="table-td">{fmtDate(m.gzhi_date) || '—'}</td>
+                <td className="table-td">
+                  {fmtDate(m.gzhi_date) || '—'}
+                  {m.gzhi_status && <div className="mt-1"><Badge kind="gzhi" value={m.gzhi_status} /></div>}
+                </td>
                 <td className="table-td">{m.responsible_name || '—'}</td>
                 <td className="table-td"><Badge kind="meeting" value={m.status} /></td>
                 <td className="table-td"><Badge kind="result" value={m.result} /></td>
