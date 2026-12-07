@@ -47,7 +47,7 @@ export default function Works() {
           <p className="text-sm text-slate-400">Процент вознаграждения от стоимости собрания и массовое назначение</p>
         </div>
         <div className="flex gap-2">
-          <button className="btn-secondary" onClick={() => setApply({ work_type_ids: [], meeting_ids: [], employee_id: '', override_employee: true })}>
+          <button className="btn-secondary" onClick={() => setApply({ work_type_ids: [], meeting_ids: [], employee_id: '', employee_ids: [], override_reward: '', override_percent: '' })}>
             📌 Назначить работы на собрания
           </button>
           <button className="btn" onClick={() => setEdit({ name: '', percent: '', comment: '' })}>+ Добавить вид работы</button>
@@ -126,17 +126,42 @@ export default function Works() {
                 ))}
               </div>
             </Field></div>
-            <div className="mt-4"><Field label="Исполнитель (один на все выбранные собрания)">
-              <select className="input" value={apply.employee_id}
-                onChange={(e) => setApply({ ...apply, employee_id: e.target.value })}>
-                <option value="">— не назначать —</option>
-                {employees.map((e: any) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
-              </select>
+            <div className="mt-4"><Field label="Исполнители (можно несколько — вознаграждение разделится поровну)">
+              <div className="flex flex-wrap gap-2">
+                {employees.map((e: any) => (
+                  <button type="button" key={e.id}
+                    className={'px-3 py-1.5 rounded-full text-xs font-medium border ' +
+                      (apply.employee_ids.includes(e.id)
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-600 border-slate-200')}
+                    onClick={() => setApply({ ...apply, employee_ids:
+                      apply.employee_ids.includes(e.id)
+                        ? apply.employee_ids.filter((x: number) => x !== e.id)
+                        : [...apply.employee_ids, e.id] })}>
+                    {e.full_name}
+                  </button>
+                ))}
+              </div>
+              {apply.employee_ids.length > 1 && (
+                <p className="text-xs text-emerald-600 mt-2">
+                  Сумма вида работы разделится поровну между {apply.employee_ids.length} исполнителями.
+                </p>
+              )}
             </Field></div>
-            <p className="text-xs text-slate-400 mt-2">Вознаграждение каждой задачи = процент вида работы от стоимости конкретного собрания. Дубликаты одной работы по собранию не создаются.</p>
+            <div className="mt-4 grid sm:grid-cols-2 gap-4">
+              <Field label="Своя сумма, ₽ (вместо процента)">
+                <input type="number" className="input" value={apply.override_reward}
+                  onChange={(e) => setApply({ ...apply, override_reward: e.target.value })} />
+              </Field>
+              <Field label="Свой процент, % (вместо типового)">
+                <input type="number" step="0.5" className="input" value={apply.override_percent}
+                  onChange={(e) => setApply({ ...apply, override_percent: e.target.value })} />
+              </Field>
+            </div>
+            <p className="text-xs text-slate-400 mt-2">По умолчанию вознаграждение = процент вида работы от стоимости собрания. Дубликаты одной работы по собранию не создаются.</p>
             <div className="mt-4 flex justify-end gap-2">
               <button className="btn-secondary" onClick={() => setApply(null)}>Отмена</button>
-              <button className="btn" onClick={() => applyWorks({ ...apply, override_employee: !!apply.employee_id })}>Создать задачи</button>
+              <button className="btn" onClick={() => applyWorks(apply)}>Создать задачи</button>
             </div>
           </div>
         )}

@@ -12,15 +12,15 @@ export function StatCard(props: { icon: string; label: string; value: string; tr
     violet: 'bg-violet-50 text-violet-600', teal: 'bg-teal-50 text-teal-600'
   };
   return (
-    <div className="card p-5 flex items-center gap-4">
-      <div className={'w-11 h-11 rounded-xl flex items-center justify-center text-lg ' + tones[tone]}>
+    <div className="card px-3.5 py-3 flex items-center gap-3">
+      <div className={'w-8 h-8 rounded-lg flex items-center justify-center text-sm shrink-0 ' + tones[tone]}>
         {props.icon}
       </div>
-      <div>
-        <div className="text-2xl font-semibold text-slate-800">{props.value}</div>
-        <div className="text-xs text-slate-400">{props.label}</div>
+      <div className="min-w-0">
+        <div className="text-lg font-semibold text-slate-800 leading-tight truncate">{props.value}</div>
+        <div className="text-[11px] text-slate-400 truncate">{props.label}</div>
       </div>
-      {props.trend && <div className="ml-auto text-xs text-emerald-500">{props.trend}</div>}
+      {props.trend && <div className="ml-auto text-xs text-emerald-500 shrink-0">{props.trend}</div>}
     </div>
   );
 }
