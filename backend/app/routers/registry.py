@@ -235,6 +235,16 @@ async def registry_import_preview(file: UploadFile = File(...),
     if house_id:
         fixed_house = db.query(House).get(int(house_id))
     is_multi = multi in ("1", "true", "yes")
+    if is_multi:
+        def _gci(row, ci):
+            if ci is None or ci >= len(row) or row[ci] is None:
+                return ""
+            return str(row[ci]).strip()
+        has_block_rows = any(
+            _gci(r, cols["address"]) and not _gci(r, cols["apartment"])
+            for r in raw_rows[header_idx + 1:])
+        if not has_block_rows:
+            is_multi = False  # блоки не обнаружены — обычный режим построчного сопоставления
     rows = []
     blocks = []
     matched = unmatched = 0
@@ -307,10 +317,12 @@ async def registry_import_preview(file: UploadFile = File(...),
         if is_multi:
             cur_count += 1
     close_block()
+    sample_out = [[str(c) if c is not None else "" for c in r] for r in raw_rows[header_idx:header_idx + 12]] \
+        if is_multi else []
     return {"headers": headers, "header_row": header_idx, "columns": cols, "total": len(rows),
             "matched": matched, "unmatched": unmatched, "rows": rows,
             "blocks": blocks, "multi": is_multi,
-            "needs_mapping": False, "sample": [], "max_col": max(len(r) for r in raw_rows[:50])}
+            "needs_mapping": False, "sample": sample_out, "max_col": max(len(r) for r in raw_rows[:50])}
 
 
 @router.post("/registry/import/apply")
