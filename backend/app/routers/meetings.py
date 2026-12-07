@@ -41,6 +41,18 @@ def time_str(minutes):
     return "%02d:%02d" % (minutes // 60, minutes % 60)
 
 
+def effective_status(m: Meeting):
+    """Прошедшее по дате собрание без результата автоматически "в работе"."""
+    st = m.status
+    try:
+        if m.meeting_date and m.meeting_date < date.today() \
+                and m.status in ("scheduled", "preparation"):
+            st = "in_work"
+    except Exception:
+        pass
+    return st
+
+
 def meeting_dict(m: Meeting):
     received = sum(p.amount_kopecks for p in m.payments)
     return {
@@ -58,7 +70,8 @@ def meeting_dict(m: Meeting):
         "received": received / 100, "debt": (m.cost_kopecks - received) / 100,
         "comment": m.comment, "responsible_id": m.responsible_id,
         "responsible_name": m.responsible.full_name if m.responsible else "",
-        "status": m.status, "result": m.result, "result_note": m.result_note,
+        "status": effective_status(m), "db_status": m.status,
+        "result": m.result, "result_note": m.result_note,
         "archived": m.archived,
         "employees": [{"id": l.employee.id, "name": l.employee.full_name, "role": l.role}
                       for l in m.employees],
@@ -149,8 +162,24 @@ def bulk_create(payload: dict = Body(...), db: Session = Depends(get_db)):
     начиная с start_time (например 18:00, 18:30, 19:00...).
     Если время выходит за 23:59, остаток переносится на следующий день с того же начала.
     """
+    items = payload.get("items") or []
     house_ids = payload.get("house_ids") or []
-    if not house_ids:
+    slots = []
+    if items:
+        for it in items:
+            try:
+                hid = int(it.get("house_id") or 0)
+            except (TypeError, ValueError):
+                continue
+            try:
+                dur = int(it.get("duration") or 30)
+            except (TypeError, ValueError):
+                dur = 30
+            if hid:
+                slots.append((hid, max(30, dur)))
+    else:
+        slots = [(int(h), 30) for h in house_ids]
+    if not slots:
         raise HTTPException(400, "Не выбран ни один дом")
     mdate = parse_date(require(payload, "date", "Дата проведения"))
     start_time = str(payload.get("start_time") or "").strip()
@@ -170,7 +199,7 @@ def bulk_create(payload: dict = Body(...), db: Session = Depends(get_db)):
     cost_kop = rub_to_kop(payload.get("cost")) if payload.get("cost") not in (None, "", 0) else \
         (mtype.default_price_kopecks if mtype else 0)
     created = []
-    for hid in house_ids:
+    for hid, duration in slots:
         house = db.query(House).get(int(hid))
         if not house:
             continue
@@ -197,7 +226,7 @@ def bulk_create(payload: dict = Body(...), db: Session = Depends(get_db)):
                      " (" + str(cur_date) + " " + time_str(cur_minutes) + ")", payload.get("_user"))
         created.append({"id": m.id, "house_id": house.id, "address": house.address,
                         "date": cur_date.isoformat(), "time": time_str(cur_minutes)})
-        cur_minutes += step
+        cur_minutes += duration
     db.commit()
     return {"created": len(created), "items": created}
 

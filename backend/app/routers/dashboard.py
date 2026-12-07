@@ -146,11 +146,13 @@ def calendar(month: str = "", db: Session = Depends(get_db)):
                                          Meeting.status.in_(["scheduled", "preparation"]),
                                          Meeting.meeting_date >= today - timedelta(days=1))
                 .order_by(Meeting.meeting_date.asc()).limit(8).all())
-    # "в работе": собрания со статусом in_work, а также сданные в ГЖИ без результата
+    # "в работе": статус in_work, а также все прошедшие собрания без результата
     in_work = (db.query(Meeting).filter(Meeting.archived == False)
                .filter(or_(Meeting.status == "in_work",
-                           and_(Meeting.gzhi_date != None, Meeting.result == None)))
-               .order_by(Meeting.meeting_date.asc()).limit(8).all())
+                           and_(Meeting.meeting_date < today,
+                                Meeting.result == None,
+                                Meeting.status.notin_(["canceled", "done", "completed"]))))
+               .order_by(Meeting.meeting_date.desc()).limit(8).all())
 
     def msum(m):
         return {"id": m.id, "date": m.meeting_date.isoformat() if m.meeting_date else None,
@@ -205,7 +207,10 @@ def employees_earnings(db: Session = Depends(get_db)):
             row["paid"] += r.amount_kopecks
         else:
             row["potential"] += r.amount_kopecks
-            if r.task and r.task.status in ("done", "completed"):
+            # "ожидает оплаты" только когда в собрании отмечено "принято" в ГЖИ
+            if r.task and r.task.status in ("done", "completed") \
+                    and r.task.meeting is not None \
+                    and r.task.meeting.gzhi_status == "accepted":
                 row["waiting"] += r.amount_kopecks
     for t in db.query(Task).filter(Task.status.in_(["not_started", "in_work", "waiting"])).all():
         if t.assignee_id and t.assignee_id in employees:

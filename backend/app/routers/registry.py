@@ -140,13 +140,13 @@ def match_score(excel_addr, house_addr):
 
 
 def match_best(excel_addr, norm_houses):
-    """Быстрый поиск лучшего дома: сначала кандидаты с тем же номером дома."""
+    """Поиск дома: кандидаты обязаны иметь пересечение по номеру дома."""
     ta = addr_tokens(excel_addr)
     if not ta:
         return None, 0.0
     candidates = [x for x in norm_houses if x["tokens"] & ta]
     if not candidates:
-        candidates = norm_houses
+        return None, 0.0
     best, best_score = None, 0.0
     for x in candidates:
         sc = match_score(excel_addr, x["address"])
@@ -187,6 +187,7 @@ def parse_xlsx(content: bytes):
 @router.post("/registry/import/preview")
 async def registry_import_preview(file: UploadFile = File(...),
                                   house_id: str = Form(""),
+                                  fixed: str = Form(""),
                                   mapping: str = Form(""),
                                   multi: str = Form(""),
                                   db: Session = Depends(get_db)):
@@ -252,7 +253,8 @@ async def registry_import_preview(file: UploadFile = File(...),
     norm_houses = [{"house": h, "address": h.address, "tokens": addr_tokens(h.address)}
                    for h in houses_db]
     fixed_house = None
-    if house_id:
+    if house_id and fixed in ("1", "true", "yes"):
+        # привязывать все строки к этому дому только по явной галочке
         fixed_house = db.query(House).get(int(house_id))
     is_multi = multi in ("1", "true", "yes")
     if is_multi:
