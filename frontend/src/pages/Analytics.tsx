@@ -4,8 +4,12 @@ import { api, fmtMoney, fmtDateTime } from '../api';
 import { Card, StatCard, ErrorBanner, Empty } from '../ui';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend,
-  PieChart, Pie, Cell, LineChart, Line
+  PieChart, Pie, Cell, LineChart, Line, AreaChart, Area, CartesianGrid
 } from 'recharts';
+
+const CHART_TOOLTIP = {
+  contentStyle: { borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12, boxShadow: '0 4px 16px rgba(0,0,0,0.06)' },
+};
 
 const PERIODS = [
   { value: 'all', label: 'За всё время' },
@@ -16,6 +20,8 @@ const PERIODS = [
 export default function Analytics() {
   const [data, setData] = useState<any>(null);
   const [period, setPeriod] = useState('all');
+  const [repFrom, setRepFrom] = useState('');
+  const [repTo, setRepTo] = useState('');
   const [err, setErr] = useState('');
 
   useEffect(() => {
@@ -39,17 +45,24 @@ export default function Analytics() {
           <h1 className="text-2xl font-semibold">Аналитика</h1>
           <p className="text-sm text-slate-400">Статистика, финансы и графики</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap items-center">
           {PERIODS.map((p) => (
             <button key={p.value} onClick={() => setPeriod(p.value)}
               className={(period === p.value ? 'btn' : 'btn-secondary')}>
               {p.label}
             </button>
           ))}
+          <input type="date" className="input !w-36 !py-1.5" value={repFrom} onChange={(e) => setRepFrom(e.target.value)} />
+          <span className="text-slate-400 text-sm">—</span>
+          <input type="date" className="input !w-36 !py-1.5" value={repTo} onChange={(e) => setRepTo(e.target.value)} />
+          <button className="btn-secondary" onClick={() => {
+            const sp = new URLSearchParams({ date_from: repFrom, date_to: repTo });
+            window.open('/api/reports/period?' + sp.toString(), '_blank');
+          }}>📄 Отчёт за период</button>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
         <StatCard icon="📋" label="Всего собраний" value={String(s.meetings_total)} tone="blue" />
         <StatCard icon="✅" label="Успешных собраний" value={String(s.meetings_success)} tone="green" />
         <StatCard icon="❌" label="Неуспешных собраний" value={String(s.meetings_failure)} tone="red" />
@@ -72,14 +85,23 @@ export default function Analytics() {
         <Card>
           <h3 className="font-semibold mb-4">Динамика собраний по месяцам</h3>
           {m.length ? (
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={m}>
-                <XAxis dataKey="name" fontSize={11} />
-                <YAxis fontSize={11} allowDecimals={false} />
-                <Tooltip />
-                <Legend />
-                <Bar dataKey="Всего" fill="#3b82f6" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="Успешных" fill="#10b981" radius={[6, 6, 0, 0]} />
+            <ResponsiveContainer width="100%" height={230}>
+              <defs>
+                <linearGradient id="gBlue" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#60a5fa" /><stop offset="100%" stopColor="#2563eb" />
+                </linearGradient>
+                <linearGradient id="gGreen" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#34d399" /><stop offset="100%" stopColor="#059669" />
+                </linearGradient>
+              </defs>
+              <CartesianGrid vertical={false} stroke="#f1f5f9" />
+              <BarChart data={m} barGap={2}>
+                <XAxis dataKey="name" fontSize={11} tickLine={false} axisLine={false} />
+                <YAxis fontSize={11} allowDecimals={false} tickLine={false} axisLine={false} width={30} />
+                <Tooltip {...CHART_TOOLTIP} cursor={{ fill: 'rgba(59,130,246,0.06)' }} />
+                <Legend iconType="circle" iconSize={8} />
+                <Bar dataKey="Всего" fill="url(#gBlue)" radius={[6, 6, 0, 0]} maxBarSize={26} />
+                <Bar dataKey="Успешных" fill="url(#gGreen)" radius={[6, 6, 0, 0]} maxBarSize={26} />
               </BarChart>
             </ResponsiveContainer>
           ) : <Empty text="Нет данных за выбранный период" />}
@@ -88,13 +110,22 @@ export default function Analytics() {
         <Card>
           <h3 className="font-semibold mb-4">Динамика заработка по месяцам</h3>
           {m.length ? (
-            <ResponsiveContainer width="100%" height={260}>
-              <LineChart data={m}>
-                <XAxis dataKey="name" fontSize={11} />
-                <YAxis fontSize={11} />
-                <Tooltip formatter={(v: any) => fmtMoney(v)} />
-                <Line type="monotone" dataKey="Заработок" stroke="#10b981" strokeWidth={2} dot />
-              </LineChart>
+            <ResponsiveContainer width="100%" height={230}>
+              <defs>
+                <linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#10b981" stopOpacity={0.35} />
+                  <stop offset="100%" stopColor="#10b981" stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
+              <AreaChart data={m}>
+                <defs />
+                <CartesianGrid vertical={false} stroke="#f1f5f9" />
+                <XAxis dataKey="name" fontSize={11} tickLine={false} axisLine={false} />
+                <YAxis fontSize={11} tickLine={false} axisLine={false} width={54} />
+                <Tooltip {...CHART_TOOLTIP} formatter={(v: any) => fmtMoney(v)} />
+                <Area type="monotone" dataKey="Заработок" stroke="#10b981" strokeWidth={2.5}
+                  fill="url(#gArea)" dot={{ r: 3 }} activeDot={{ r: 5 }} />
+              </AreaChart>
             </ResponsiveContainer>
           ) : <Empty text="Нет данных" />}
         </Card>
@@ -102,15 +133,16 @@ export default function Analytics() {
         <Card>
           <h3 className="font-semibold mb-4">Результаты собраний</h3>
           {s.meetings_success + s.meetings_failure > 0 ? (
-            <ResponsiveContainer width="100%" height={260}>
+            <ResponsiveContainer width="100%" height={230}>
               <PieChart>
                 <Pie data={[{ name: 'Успешные', value: s.meetings_success },
                             { name: 'Неуспешные', value: s.meetings_failure }]}
-                     dataKey="value" innerRadius={60} outerRadius={100} label>
+                     dataKey="value" innerRadius={55} outerRadius={85} paddingAngle={3}
+                     cornerRadius={6} label={{ fontSize: 11 }}>
                   {[0, 1].map((i) => <Cell key={i} fill={i === 0 ? '#10b981' : '#ef4444'} />)}
                 </Pie>
-                <Tooltip />
-                <Legend />
+                <Tooltip {...CHART_TOOLTIP} />
+                <Legend iconType="circle" iconSize={8} />
               </PieChart>
             </ResponsiveContainer>
           ) : <Empty text="Нет завершённых собраний" />}
@@ -119,12 +151,12 @@ export default function Analytics() {
         <Card>
           <h3 className="font-semibold mb-4">Типы собраний</h3>
           {data.charts.meeting_types.length ? (
-            <ResponsiveContainer width="100%" height={260}>
+            <ResponsiveContainer width="100%" height={230}>
               <BarChart data={data.charts.meeting_types} layout="vertical">
-                <XAxis type="number" allowDecimals={false} fontSize={11} />
-                <YAxis type="category" dataKey="name" width={150} fontSize={11} />
-                <Tooltip />
-                <Bar dataKey="count" name="Собраний" fill="#3b82f6" radius={[0, 6, 6, 0]} />
+                <XAxis type="number" allowDecimals={false} fontSize={11} tickLine={false} axisLine={false} />
+                <YAxis type="category" dataKey="name" width={150} fontSize={11} tickLine={false} axisLine={false} />
+                <Tooltip {...CHART_TOOLTIP} cursor={{ fill: 'rgba(59,130,246,0.06)' }} />
+                <Bar dataKey="count" name="Собраний" fill="#3b82f6" radius={[0, 6, 6, 0]} maxBarSize={18} />
               </BarChart>
             </ResponsiveContainer>
           ) : <Empty text="Нет данных" />}
