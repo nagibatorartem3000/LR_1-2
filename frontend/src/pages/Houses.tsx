@@ -126,7 +126,7 @@ export default function Houses() {
             {data && data.items.map((h: any) => (
               <tr key={h.id} className="hover:bg-slate-50 cursor-pointer"
                   onClick={() => nav('/houses/' + h.id)}>
-                <td className="table-td font-medium text-blue-600">{h.address}</td>
+                <td className="table-td font-medium text-blue-600" title={h.address}>{h.address_short || h.address}</td>
                 <td className="table-td">
                   {h.has_registry
                     ? <span className="text-emerald-600 font-medium" title="Реестр квартир заполнен">✓ {h.registry_count} кв.</span>

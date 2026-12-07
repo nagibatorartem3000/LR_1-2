@@ -10,7 +10,7 @@ function HousePicker(props: { value: number | null; onChange: (v: string) => voi
   return (
     <select className="input !py-1 !text-xs" value={props.value || ''} onChange={(e) => props.onChange(e.target.value)}>
       <option value="">— без дома —</option>
-      {houses.map((h: any) => <option key={h.id} value={h.id}>{h.address}</option>)}
+      {houses.map((h: any) => <option key={h.id} value={h.id}>{h.address_short || h.address}</option>)}
     </select>
   );
 }
@@ -319,7 +319,7 @@ export default function HouseDetail() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Link to="/houses" className="text-sm text-blue-600 hover:underline">← Все дома</Link>
-          <h1 className="text-2xl font-semibold mt-1">{h.address}</h1>
+          <h1 className="text-2xl font-semibold mt-1" title={h.address}>{h.address_short || h.address}</h1>
           <div className="mt-1 flex gap-2 items-center">
             <Badge kind="house" value={h.status} />
             {h.management_type && <span className="text-sm text-slate-500">Способ управления: {h.management_type}</span>}
