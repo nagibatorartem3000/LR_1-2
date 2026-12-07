@@ -359,10 +359,37 @@ def delete_meeting(meeting_id: int, db: Session = Depends(get_db)):
     m = db.query(Meeting).get(meeting_id)
     if not m:
         raise HTTPException(404, "Собрание не найдено")
-    if db.query(Payment).filter(Payment.meeting_id == m.id).count() > 0:
-        raise HTTPException(409, "По собранию есть платежи. Удаление заблокировано, "
-                                 "используйте архивирование, чтобы сохранить финансовую историю.")
-    db.delete(m)
-    log_activity(db, "meeting", meeting_id, "delete", "Удалено собрание №" + str(meeting_id))
+    delete_meeting_cascade(db, m)
+    log_activity(db, "meeting", meeting_id, "delete", "Удалено собрание №" + str(meeting_id) + " вместе со связанными данными")
     db.commit()
     return {"ok": True}
+
+
+def delete_meeting_cascade(db: Session, m: Meeting):
+    """Полное удаление собрания: платежи, участники, комментарии, задачи, вознаграждения."""
+    task_ids = [t.id for t in db.query(Task.id).filter(Task.meeting_id == m.id).all()]
+    if task_ids:
+        from ..models import TaskReward
+        db.query(TaskReward).filter(TaskReward.task_id.in_(task_ids)).delete(synchronize_session=False)
+        db.query(Task).filter(Task.meeting_id == m.id).delete(synchronize_session=False)
+    db.query(Payment).filter(Payment.meeting_id == m.id).delete(synchronize_session=False)
+    db.query(MeetingEmployee).filter(MeetingEmployee.meeting_id == m.id).delete(synchronize_session=False)
+    from ..models import MeetingComment
+    db.query(MeetingComment).filter(MeetingComment.meeting_id == m.id).delete(synchronize_session=False)
+    db.delete(m)
+
+
+@router.post("/bulk-delete")
+def bulk_delete(payload: dict = Body(...), db: Session = Depends(get_db)):
+    """Массовое удаление собраний: {ids: [...]}. Удаляются вместе с платежами и задачами."""
+    ids = payload.get("ids") or []
+    if not ids:
+        raise HTTPException(400, "Не выбраны собрания")
+    rows = db.query(Meeting).filter(Meeting.id.in_([int(i) for i in ids])).all()
+    for m in rows:
+        delete_meeting_cascade(db, m)
+    log_activity(db, "meeting", None, "delete",
+                 "Массово удалено собраний: " + str(len(rows)) + " (№" +
+                 ", №".join(str(m.id) for m in rows[:20]) + ("..." if len(rows) > 20 else ")"))
+    db.commit()
+    return {"ok": True, "deleted": len(rows)}

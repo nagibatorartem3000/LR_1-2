@@ -36,15 +36,11 @@ MANAGEMENT_TYPES = ["УК", "ТСЖ", "ЖСК", "Непосредственно�
 
 
 def company_from_payload(db: Session, payload: dict):
-    """Создаёт или находит УК по имени; возвращает id или None (совместимость со старыми формами)."""
+    """Находит существующего заказчика по имени; НИКОГДА не создаёт автоматически."""
     name = (payload.get("company_name") or "").strip()
     if name:
         c = db.query(ManagementCompany).filter(ManagementCompany.name == name).first()
-        if not c:
-            c = ManagementCompany(name=name)
-            db.add(c)
-            db.flush()
-        return c.id
+        return c.id if c else None
     return payload.get("company_id") or None
 
 

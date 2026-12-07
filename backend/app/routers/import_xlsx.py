@@ -160,9 +160,8 @@ async def run_import(file: UploadFile = File(...), sheet: str = Form(...),
                             setattr(existing, k, v)
                     if company_name:
                         c = db.query(ManagementCompany).filter(ManagementCompany.name == company_name).first()
-                        if not c:
-                            c = ManagementCompany(name=company_name); db.add(c); db.flush()
-                        existing.company_id = c.id
+                        if c:
+                            existing.company_id = c.id
                 updated += 1
         else:
             if mode == "update":
@@ -173,9 +172,8 @@ async def run_import(file: UploadFile = File(...), sheet: str = Form(...),
                                                  if k in HOUSE_FIELDS_OK})
                 if company_name:
                     c = db.query(ManagementCompany).filter(ManagementCompany.name == company_name).first()
-                    if not c:
-                        c = ManagementCompany(name=company_name); db.add(c); db.flush()
-                    h.company_id = c.id
+                    if c:
+                        h.company_id = c.id
                 db.add(h)
             created += 1
     if not dry_run:

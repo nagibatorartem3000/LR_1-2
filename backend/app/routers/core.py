@@ -101,6 +101,30 @@ def delete_company(company_id: int, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
+# ---------- Полная очистка базы (тестовые данные) ----------
+@router.post("/admin/reset")
+def admin_reset(payload: dict = Body(default={}), db: Session = Depends(get_db)):
+    """Удаляет ВСЕ данные (дома, заказчики, собрания, платежи, задачи, сотрудники, реестры,
+    события, журнал). Настройки, типы собраний и пользователи остаются.
+    Перед очисткой автоматически создаётся страховочная резервная копия."""
+    from ..models import Base
+    from ..services.backup import create_backup
+    try:
+        backup_name = create_backup(db, label="before-reset")
+    except Exception:
+        backup_name = None
+    deleted = {}
+    for table in reversed(Base.metadata.sorted_tables):
+        if table.name in ("app_settings", "users", "meeting_types"):
+            continue
+        res = db.execute(table.delete())
+        deleted[table.name] = res.rowcount or 0
+    log_activity(db, "settings", 1, "reset",
+                 "Полная очистка базы данных" + (" (страховочная копия: " + str(backup_name) + ")" if backup_name else ""))
+    db.commit()
+    return {"ok": True, "deleted": deleted, "backup": backup_name}
+
+
 # ---------- Типы собраний (с типовой стоимостью) ----------
 @router.get("/meeting-types")
 def list_types(db: Session = Depends(get_db)):
