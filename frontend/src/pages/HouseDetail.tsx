@@ -273,6 +273,7 @@ export default function HouseDetail() {
   const [registry, setRegistry] = useState<any[]>([]);
   const [newRow, setNewRow] = useState({ apartment: '', area: '', ownership_type: '', owner_number: '' });
   const [importOpen, setImportOpen] = useState(false);
+  const [regSel, setRegSel] = useState<Set<number>>(new Set());
   const [okMsg, setOkMsg] = useState('');
   const nav = useNavigate();
 
@@ -302,6 +303,27 @@ export default function HouseDetail() {
       setNewRow({ apartment: '', area: '', ownership_type: '', owner_number: '' });
       const d = await api.get('/houses/' + id + '/registry');
       setRegistry(d.items);
+    } catch (e: any) { setErr(e.message); }
+  }
+
+  async function delRowsBulk(ids: number[]) {
+    if (!ids.length) return;
+    setErr('');
+    try {
+      await api.post('/houses/' + id + '/registry/bulk-delete', { ids });
+      setRegSel(new Set());
+      const d = await api.get('/houses/' + id + '/registry');
+      setRegistry(d.items);
+    } catch (e: any) { setErr(e.message); }
+  }
+
+  async function clearRegistry() {
+    if (!confirmDialog('Удалить ВЕСЬ реестр квартир этого дома (' + registry.length + ' строк)? Отменить нельзя.')) return;
+    setErr('');
+    try {
+      await api.del('/houses/' + id + '/registry');
+      setRegSel(new Set());
+      setRegistry([]);
     } catch (e: any) { setErr(e.message); }
   }
 
@@ -377,6 +399,17 @@ export default function HouseDetail() {
           <h3 className="font-semibold">Реестр квартир ({registry.length})</h3>
           <div className="flex items-center gap-3">
             <span className="text-xs text-slate-400">Общая площадь по реестру: {totalArea ? totalArea + ' м²' : '—'}</span>
+            {regSel.size > 0 && (
+              <button className="btn-danger !py-1.5 !text-xs"
+                onClick={() => { if (confirmDialog('Удалить выбранные строки (' + regSel.size + ')?')) delRowsBulk(Array.from(regSel)); }}>
+                🗑 Удалить выбранные ({regSel.size})
+              </button>
+            )}
+            {registry.length > 0 && (
+              <button className="btn-danger !py-1.5 !text-xs" onClick={clearRegistry}>
+                🗑 Удалить весь реестр
+              </button>
+            )}
             <button className="btn-secondary !py-1.5 !text-xs" onClick={() => { setOkMsg(''); setImportOpen(true); }}>
               ⬆ Импорт из Excel
             </button>
@@ -395,6 +428,11 @@ export default function HouseDetail() {
         </div>
         <table className="w-full min-w-[640px]">
           <thead><tr>
+            <th className="table-th !w-10">
+              <input type="checkbox" checked={registry.length > 0 && regSel.size === registry.length}
+                onChange={() => setRegSel(regSel.size === registry.length ? new Set() : new Set(registry.map((r: any) => r.id)))}
+                title="Выбрать все / снять все" />
+            </th>
             <th className="table-th">Квартира</th><th className="table-th">Площадь, м²</th>
             <th className="table-th">Вид собственности</th><th className="table-th">Номер собственности</th>
             <th className="table-th"></th>
@@ -402,6 +440,14 @@ export default function HouseDetail() {
           <tbody>
             {registry.map((r: any) => (
               <tr key={r.id} className="hover:bg-slate-50">
+                <td className="table-td">
+                  <input type="checkbox" checked={regSel.has(r.id)}
+                    onChange={() => {
+                      const s = new Set(regSel);
+                      if (s.has(r.id)) s.delete(r.id); else s.add(r.id);
+                      setRegSel(s);
+                    }} />
+                </td>
                 <td className="table-td font-medium">{r.apartment}</td>
                 <td className="table-td">{r.area || '—'}</td>
                 <td className="table-td">{r.ownership_type || '—'}</td>

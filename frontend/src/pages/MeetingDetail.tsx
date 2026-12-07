@@ -11,6 +11,7 @@ export default function MeetingDetail() {
   const [edit, setEdit] = useState(false);
   const [pay, setPay] = useState({ open: false, amount: '', paid_at: '', comment: '' });
   const [res, setRes] = useState({ open: false, result: 'success', result_note: '' });
+  const [gz, setGz] = useState({ status: '', date: '' });
   const [newComment, setNewComment] = useState('');
   const nav = useNavigate();
 
@@ -18,6 +19,9 @@ export default function MeetingDetail() {
     api.get('/meetings/' + id).then(setM).catch((e) => setErr(e.message));
   }, [id]);
   useEffect(load, [load]);
+  useEffect(() => {
+    if (m) setGz({ status: m.gzhi_status || '', date: m.gzhi_status_date || '' });
+  }, [m && m.id, m && m.gzhi_status, m && m.gzhi_status_date]);
 
   if (err && !m) return <ErrorBanner message={err} />;
   if (!m) return <div className="text-slate-400 text-sm">Загрузка…</div>;
@@ -55,6 +59,14 @@ export default function MeetingDetail() {
     if (!confirmDialog('Удалить комментарий?')) return;
     await api.del('/meetings/comments/' + commentId);
     load();
+  }
+
+  async function saveGzhi() {
+    setErr('');
+    try {
+      await api.put('/meetings/' + m.id, { gzhi_status: gz.status, gzhi_status_date: gz.date || null });
+      load();
+    } catch (e: any) { setErr(e.message); }
   }
 
   async function saveResult() {
@@ -160,6 +172,41 @@ export default function MeetingDetail() {
           )}
         </Card>
       </div>
+
+      <Card>
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="font-semibold">ГЖИ</h3>
+          {m.gzhi_status && <Badge kind="gzhi" value={m.gzhi_status} />}
+        </div>
+        <dl className="space-y-2 text-sm">
+          <div className="flex justify-between"><dt className="text-slate-400">Дата сдачи</dt>
+            <dd>{fmtDate(m.gzhi_date) || '—'}</dd></div>
+          {m.gzhi_status === 'suspended' && m.gzhi_status_date && (
+            <div className="flex justify-between"><dt className="text-slate-400">Приостановлено до</dt>
+              <dd>{fmtDate(m.gzhi_status_date)}</dd></div>)}
+        </dl>
+        <div className="grid sm:grid-cols-2 gap-3 mt-3">
+          <Field label="Статус ГЖИ">
+            <select className="input" value={gz.status} onChange={(e) => setGz({ ...gz, status: e.target.value })}>
+              <option value="">— не указан —</option>
+              <option value="submitted">Сдано</option>
+              <option value="accepted">Принято</option>
+              <option value="rejected">Отказано</option>
+              <option value="suspended">Приостановлено</option>
+            </select>
+          </Field>
+          {gz.status === 'suspended' && (
+            <Field label="Приостановлено до (дата)">
+              <input type="date" className="input" value={gz.date || ''}
+                onChange={(e) => setGz({ ...gz, date: e.target.value })} />
+            </Field>
+          )}
+        </div>
+        <p className="mt-2 text-xs text-slate-400">
+          «Принято» — собрание считается успешным, «Отказано» — неуспешным. Статус дома обновится автоматически.
+        </p>
+        <button className="btn mt-3" onClick={saveGzhi}>Сохранить статус ГЖИ</button>
+      </Card>
 
       <Card>
         <h3 className="font-semibold mb-3">Комментарии ({m.comments ? m.comments.length : 0})</h3>

@@ -47,6 +47,7 @@ export default function Dashboard() {
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState('');
   const [addDate, setAddDate] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   const load = useCallback(() => {
     setErr('');
@@ -67,6 +68,12 @@ export default function Dashboard() {
   const cells: (string | null)[] = [];
   for (let i = 0; i < startOffset; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) cells.push(ym + '-' + String(d).padStart(2, '0'));
+
+  // по умолчанию показываем 2 недели (с текущей недели), остальное — по клику
+  const totalWeeks = Math.ceil((startOffset + daysInMonth) / 7);
+  const weekOfToday = Math.floor((today.getDate() + startOffset - 1) / 7);
+  const startWeek = expanded ? 0 : Math.min(weekOfToday, Math.max(0, totalWeeks - 2));
+  const visibleCells = expanded ? cells : cells.slice(startWeek * 7, startWeek * 7 + 14);
 
   const ev = (data && data.events) || {};
 
@@ -104,7 +111,7 @@ export default function Dashboard() {
               ))}
             </div>
             <div className="grid grid-cols-7">
-              {cells.map((cellIso, i) => {
+              {visibleCells.map((cellIso, i) => {
                 const dayEvents = cellIso ? ev[cellIso] : null;
                 const isToday = cellIso === iso(today);
                 const count = dayEvents
@@ -141,6 +148,12 @@ export default function Dashboard() {
                   </button>
                 );
               })}
+            </div>
+            <div className="border-t border-slate-100 p-2 text-center">
+              <button className="text-xs text-blue-600 hover:underline"
+                onClick={() => setExpanded(!expanded)}>
+                {expanded ? '▲ Свернуть (2 недели)' : '▼ Показать весь месяц'}
+              </button>
             </div>
           </Card>
         </div>
