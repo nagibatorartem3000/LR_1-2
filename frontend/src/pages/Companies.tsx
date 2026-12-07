@@ -103,9 +103,14 @@ export default function Companies() {
               {detail.company.phone && <div>Телефон: {detail.company.phone}</div>}
               {detail.company.email && <div>Email: {detail.company.email}</div>}
             </div>
-            <button className="btn" onClick={() => setPay({ amount: '', paid_at: '', allow_partial: false })}>
-              💰 Внести поступление от заказчика (списание по старым собраниям)
-            </button>
+            <div className="flex gap-2">
+              <button className="btn" onClick={() => setPay({ amount: '', paid_at: '', allow_partial: false })}>
+                💰 Внести поступление (списание по старым собраниям)
+              </button>
+              <button className="btn-secondary" onClick={() =>
+                window.open('/api/reports/company/' + detail.company.id, '_blank')
+              }>📄 Отчёт</button>
+            </div>
 
             {pay && !payResult && (
               <div className="rounded-xl border border-slate-200 p-4">

@@ -290,6 +290,11 @@ export default function Meetings() {
           {sel.size > 0 && (
             <button className="btn-danger" onClick={deleteSelected}>🗑 Удалить выбранные ({sel.size})</button>
           )}
+          {sel.size > 0 && (
+            <button className="btn-secondary" onClick={() =>
+              window.open('/api/reports/meetings?ids=' + Array.from(sel).join(','), '_blank')
+            }>📄 Отчёт по выбранным ({sel.size})</button>
+          )}
           <button className="btn-secondary" onClick={() => setBulk(true)}>⚡ Массовое добавление</button>
           <button className="btn" onClick={() => setOpen(true)}>+ Добавить собрание</button>
         </div>

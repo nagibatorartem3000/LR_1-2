@@ -85,6 +85,7 @@ export default function MeetingDetail() {
           </button>
           <button className="btn-secondary" onClick={() => setEdit(true)}>✏️ Редактировать</button>
           <button className="btn-secondary" onClick={archive}>🗄 Архив</button>
+          <button className="btn-secondary" onClick={() => window.open('/api/reports/meeting/' + id, '_blank')}>📄 Отчёт</button>
           <button className="btn-danger" onClick={removeMeeting}>🗑 Удалить</button>
         </div>
       </div>
