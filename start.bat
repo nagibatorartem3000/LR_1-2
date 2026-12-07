@@ -36,39 +36,54 @@ if errorlevel 1 (
   )
 )
 
-rem ---------- 3. Frontend build ----------
-if not exist frontend\dist\index.html (
+rem ---------- 3. Frontend install ----------
+if not exist frontend\node_modules (
   where node >nul 2>nul
   if errorlevel 1 (
     echo [ERROR] Node.js not found. Install LTS version from nodejs.org
     pause
     exit /b 1
   )
-  if not exist frontend\node_modules (
-    echo [3/4] Installing frontend dependencies...
-    cd frontend
-    call npm install
+  echo [3/4] Installing frontend dependencies...
+  cd frontend
+  if exist package-lock.json del /f /q package-lock.json
+  call npm install --no-audit --no-fund
+  if errorlevel 1 (
+    echo npm install failed. Cleaning and retrying...
+    rd /s /q node_modules
+    call npm install --no-audit --no-fund
     if errorlevel 1 (
-      echo [ERROR] npm install failed. Check internet connection.
+      echo [ERROR] npm install failed twice. Check internet connection.
       cd ..
       pause
       exit /b 1
     )
-    cd ..
-  )
-  echo [4/4] Building frontend...
-  cd frontend
-  call npm run build
-  if errorlevel 1 (
-    echo [ERROR] npm build failed. Send a screenshot of this window.
-    cd ..
-    pause
-    exit /b 1
   )
   cd ..
 )
 
-rem ---------- 4. Start ----------
+rem ---------- 4. Frontend build ----------
+if not exist frontend\dist\index.html (
+  echo [4/4] Building frontend...
+  cd frontend
+  call npm run build
+  if errorlevel 1 (
+    echo Build failed. Cleaning node_modules and retrying once...
+    rd /s /q node_modules
+    if exist package-lock.json del /f /q package-lock.json
+    call npm install --no-audit --no-fund
+    call npm run build
+    if errorlevel 1 (
+      echo [ERROR] npm build failed again. Send a screenshot of this window.
+      cd ..
+      pause
+      exit /b 1
+    )
+  )
+  cd ..
+)
+
+rem ---------- 5. Start ----------
 start "MKD CRM Backend" /min backend\venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 
 timeout /t 4 /nobreak >nul
