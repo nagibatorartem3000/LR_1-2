@@ -73,6 +73,26 @@ def delete_row(row_id: int, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
+@router.post("/{house_id}/registry/bulk-delete")
+def bulk_delete_registry_rows(house_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+    """Удалить выбранные строки реестра: {ids: [...]}."""
+    ids = []
+    for i in (payload.get("ids") or []):
+        try:
+            ids.append(int(i))
+        except (TypeError, ValueError):
+            pass
+    if not ids:
+        raise HTTPException(400, "Не выбраны строки")
+    n = (db.query(ApartmentRegistry)
+         .filter(ApartmentRegistry.house_id == house_id, ApartmentRegistry.id.in_(ids))
+         .delete(synchronize_session=False))
+    log_activity(db, "house", house_id, "update",
+                 "Из реестра дома удалено строк: " + str(n))
+    db.commit()
+    return {"ok": True, "deleted": n}
+
+
 @router.delete("/{house_id}/registry")
 def clear_registry(house_id: int, db: Session = Depends(get_db)):
     n = db.query(ApartmentRegistry).filter(ApartmentRegistry.house_id == house_id).count()

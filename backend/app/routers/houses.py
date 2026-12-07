@@ -30,7 +30,8 @@ def short_address(addr):
 HOUSE_FIELDS = ["external_id", "address", "area", "apartments", "floors",
                 "management_type", "phone", "comment", "status"]
 
-VALID_STATUS = {"potential": "Потенциальный", "active": "В работе", "archived": "Архивный"}
+VALID_STATUS = {"potential": "Потенциальный", "active": "В работе",
+                "done": "Проведено собрание", "archived": "Архивный"}
 
 MANAGEMENT_TYPES = ["УК", "ТСЖ", "ЖСК", "Непосредственное управление"]
 

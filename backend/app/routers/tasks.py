@@ -5,6 +5,7 @@ from sqlalchemy import or_
 from ..database import get_db
 from ..models import Task, House, Meeting, Employee, TaskReward, Payment
 from ..utils import log_activity, require, parse_date, rub_to_kop
+from .houses import short_address
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
@@ -23,7 +24,7 @@ def _opt_int(v: str):
 
 def task_dict(t: Task):
     return {"id": t.id, "title": t.title, "description": t.description,
-            "house_id": t.house_id, "house_address": t.house.address if t.house else "",
+            "house_id": t.house_id, "house_address": short_address(t.house.address) if t.house else "",
             "meeting_id": t.meeting_id,
             "assignee_id": t.assignee_id,
             "assignee_name": t.assignee.full_name if t.assignee else "",
@@ -79,6 +80,99 @@ def create_task(payload: dict = Body(...), db: Session = Depends(get_db)):
     db.commit()
     db.refresh(t)
     return task_dict(t)
+
+
+@router.post("/bulk")
+def bulk_create_tasks(payload: dict = Body(...), db: Session = Depends(get_db)):
+    """Массовое создание задач по собраниям.
+
+    payload: {title, description, due_date, priority, reward, comment,
+              assignments: [{meeting_id, employee_ids: [...]}]}
+    Для каждого собрания создаются задачи выбранным сотрудникам;
+    вознаграждение делится между ними поровну. Если сотрудники не выбраны,
+    создаётся одна задача без исполнителя.
+    """
+    from ..models import Meeting
+    title = str(require(payload, "title", "Название задачи"))
+    assignments = payload.get("assignments") or []
+    if not assignments:
+        raise HTTPException(400, "Не выбрано ни одного собрания")
+    due = parse_date(payload["due_date"]) if payload.get("due_date") else None
+    try:
+        reward_kop = int(round(float(payload.get("reward") or 0) * 100))
+    except (TypeError, ValueError):
+        reward_kop = 0
+    created = 0
+    for a in assignments:
+        m = db.query(Meeting).get(int(a.get("meeting_id") or 0))
+        if not m:
+            continue
+        emps = []
+        for e in (a.get("employee_ids") or []):
+            try:
+                emps.append(int(e))
+            except (TypeError, ValueError):
+                pass
+        if emps:
+            per = reward_kop // len(emps)
+            for idx, eid in enumerate(emps):
+                amount = per if idx < len(emps) - 1 else reward_kop - per * (len(emps) - 1)
+                db.add(Task(title=title, description=payload.get("description") or None,
+                            house_id=m.house_id, meeting_id=m.id, assignee_id=eid,
+                            due_date=due, status=payload.get("status") or "not_started",
+                            priority=payload.get("priority") or "normal",
+                            reward_kopecks=max(0, amount),
+                            comment=payload.get("comment") or None,
+                            created_by=payload.get("_user") or "Администратор"))
+                created += 1
+        else:
+            db.add(Task(title=title, description=payload.get("description") or None,
+                        house_id=m.house_id, meeting_id=m.id,
+                        due_date=due, status=payload.get("status") or "not_started",
+                        priority=payload.get("priority") or "normal",
+                        reward_kopecks=reward_kop,
+                        comment=payload.get("comment") or None,
+                        created_by=payload.get("_user") or "Администратор"))
+            created += 1
+    if not created:
+        raise HTTPException(400, "Не найдено ни одного выбранного собрания")
+    log_activity(db, "task", None, "create",
+                 "Массово создано задач: " + str(created) + " (\"" + title + "\")",
+                 payload.get("_user"))
+    db.commit()
+    return {"ok": True, "created": created}
+
+
+@router.post("/bulk-complete")
+def bulk_complete_tasks(payload: dict = Body(...), db: Session = Depends(get_db)):
+    """Отметить выполненными сразу несколько задач: {ids: [...]}."""
+    ids = []
+    for i in (payload.get("ids") or []):
+        try:
+            ids.append(int(i))
+        except (TypeError, ValueError):
+            pass
+    if not ids:
+        raise HTTPException(400, "Не выбраны задачи")
+    done = 0
+    for tid in ids:
+        t = db.query(Task).get(tid)
+        if not t or t.status == "completed":
+            continue
+        t.status = "completed"
+        t.completed_at = datetime.utcnow()
+        t.status_changed_by = payload.get("_user") or "Администратор"
+        if t.assignee_id and not t.rewards:
+            db.add(TaskReward(task_id=t.id, employee_id=t.assignee_id,
+                              amount_kopecks=t.reward_kopecks))
+        log_activity(db, "task", t.id, "status",
+                     "Задача выполнена: " + t.title + ". Вознаграждение: "
+                     + str(t.reward_kopecks / 100) + " руб."
+                     + (", исполнитель: " + t.assignee.full_name if t.assignee else ""),
+                     payload.get("_user"))
+        done += 1
+    db.commit()
+    return {"ok": True, "completed": done}
 
 
 @router.get("/{task_id}")

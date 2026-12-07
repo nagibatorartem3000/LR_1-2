@@ -6,12 +6,15 @@ from ..database import get_db
 from ..models import (Meeting, House, MeetingType, Employee, MeetingEmployee,
                       Task, Payment, ManagementCompany, ActivityLog, MeetingComment)
 from ..utils import log_activity, require, parse_date, rub_to_kop
+from .houses import short_address
 
 router = APIRouter(prefix="/api/meetings", tags=["meetings"])
 
 VALID_STATUS = {"scheduled": "Запланировано", "preparation": "Подготовка", "in_work": "В работе",
                 "done": "Проведено", "completed": "Завершено", "canceled": "Отменено"}
 VALID_RESULT = {"success": "Успешное", "failure": "Неуспешное"}
+GZHI_STATUS = {"submitted": "Сдано", "accepted": "Принято",
+               "rejected": "Отказано", "suspended": "Приостановлено"}
 
 
 def _opt_int(v):
@@ -42,11 +45,13 @@ def meeting_dict(m: Meeting):
     received = sum(p.amount_kopecks for p in m.payments)
     return {
         "id": m.id, "title": m.title, "house_id": m.house_id,
-        "house_address": m.house.address if m.house else "",
+        "house_address": short_address(m.house.address) if m.house else "",
         "type_id": m.type_id, "type_name": m.type.name if m.type else "",
         "date": m.meeting_date.isoformat() if m.meeting_date else None,
         "time": m.meeting_time,
         "gzhi_date": m.gzhi_date.isoformat() if m.gzhi_date else None,
+        "gzhi_status": m.gzhi_status,
+        "gzhi_status_date": m.gzhi_status_date.isoformat() if m.gzhi_status_date else None,
         "company_id": m.company_id,
         "company_name": m.company.name if m.company else (m.house.company.name if m.house and m.house.company else ""),
         "cost": m.cost_kopecks / 100, "accrued": m.accrued_kopecks / 100,
@@ -110,7 +115,9 @@ def create_meeting(payload: dict = Body(...), db: Session = Depends(get_db)):
         raise HTTPException(400, "Обязательное поле не заполнено или не найдено: Дом")
     check_time_30(payload.get("time"))
     mdate = parse_date(require(payload, "date", "Дата проведения"))
-    m = Meeting(title=(payload.get("title") or "").strip() or "Собрание: " + house.address,
+    if house.status == "potential":
+        house.status = "active"  # дом попал в календарь -> уже в работе
+    m = Meeting(title=(payload.get("title") or "").strip() or "Собрание: " + short_address(house.address),
                 house_id=house.id, meeting_date=mdate,
                 meeting_time=payload.get("time") or None,
                 gzhi_date=parse_date(payload.get("gzhi_date")) if payload.get("gzhi_date") else None,
@@ -170,7 +177,9 @@ def bulk_create(payload: dict = Body(...), db: Session = Depends(get_db)):
         if cur_minutes >= 24 * 60:
             cur_date = cur_date + timedelta(days=1)
             cur_minutes = int(parts[0]) * 60 + int(parts[1])
-        m = Meeting(title=(payload.get("title_prefix") or "Собрание") + ": " + house.address,
+        if house.status == "potential":
+            house.status = "active"
+        m = Meeting(title=(payload.get("title_prefix") or "Собрание") + ": " + short_address(house.address),
                     house_id=house.id, meeting_date=cur_date,
                     meeting_time=time_str(cur_minutes),
                     gzhi_date=parse_date(payload.get("gzhi_date")) if payload.get("gzhi_date") else None,
@@ -308,6 +317,29 @@ def update_meeting(meeting_id: int, payload: dict = Body(...), db: Session = Dep
         m.status = payload["status"]
         log_activity(db, "meeting", m.id, "status", "Собрание №" + str(m.id) + ": изменён статус на '"
                      + VALID_STATUS.get(m.status, m.status) + "'", payload.get("_user"))
+    if "gzhi_status" in payload:
+        gs = payload["gzhi_status"] or None
+        if gs and gs not in GZHI_STATUS:
+            raise HTTPException(400, "Некорректный статус ГЖИ")
+        if gs != m.gzhi_status:
+            m.gzhi_status = gs
+            changes.append("статус ГЖИ: " + (GZHI_STATUS.get(gs) if gs else "очищен"))
+            if gs == "accepted":
+                m.result = "success"
+                if m.status not in ("done", "completed"):
+                    m.status = "done"
+            elif gs == "rejected":
+                m.result = "failure"
+                if m.status not in ("done", "completed"):
+                    m.status = "done"
+            if gs and m.house:
+                m.house.status = "active" if gs == "submitted" else "done"
+    if "gzhi_status_date" in payload:
+        nd = parse_date(payload["gzhi_status_date"]) if payload["gzhi_status_date"] else None
+        if nd != m.gzhi_status_date:
+            m.gzhi_status_date = nd
+            if nd:
+                changes.append("приостановлено до " + nd.isoformat())
     if "employee_ids" in payload:
         db.query(MeetingEmployee).filter(MeetingEmployee.meeting_id == m.id).delete()
         for eid in (payload.get("employee_ids") or []):

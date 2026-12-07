@@ -106,6 +106,8 @@ class Meeting(Base):
     meeting_date = Column(Date, nullable=False)
     meeting_time = Column(String(8))
     gzhi_date = Column(Date)
+    gzhi_status = Column(String(32))  # submitted / accepted / rejected / suspended
+    gzhi_status_date = Column(Date)   # "приостановлено до" даты
     company_id = Column(Integer, ForeignKey("management_companies.id"), nullable=True)
     cost_kopecks = Column(Integer, nullable=False, default=0)
     accrued_kopecks = Column(Integer, nullable=False, default=0)

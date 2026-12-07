@@ -1,10 +1,12 @@
 from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
+from sqlalchemy import or_, and_
 from ..database import get_db
 from ..models import (Meeting, House, Task, Employee, Payment, TaskReward,
                       ActivityLog, ManagementCompany, MeetingEmployee, CalendarEvent)
 from ..utils import get_settings, log_activity
+from .houses import short_address
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -124,11 +126,11 @@ def calendar(month: str = "", db: Session = Depends(get_db)):
                                               Meeting.gzhi_date <= window_to).all())
 
     for m in ms:
-        label = (m.house.address if m.house else "") + (": " + m.title if m.title else "")
+        label = (short_address(m.house.address) if m.house else "") + (": " + m.title if m.title else "")
         add(m.meeting_date, "meeting", label, m.id)
     seen_call = set()
     for m in gzhi_meetings:
-        label = "Сдача в ГЖИ: " + (m.house.address if m.house else "собрание №" + str(m.id))
+        label = "Сдача в ГЖИ: " + (short_address(m.house.address) if m.house else "собрание №" + str(m.id))
         add(m.gzhi_date, "gzhi", label, m.id)
         call = add_business_days(next_business_day(m.gzhi_date), 9)
         if call not in seen_call:
@@ -144,14 +146,16 @@ def calendar(month: str = "", db: Session = Depends(get_db)):
                                          Meeting.status.in_(["scheduled", "preparation"]),
                                          Meeting.meeting_date >= today - timedelta(days=1))
                 .order_by(Meeting.meeting_date.asc()).limit(8).all())
-    in_work = (db.query(Meeting).filter(Meeting.archived == False,
-                                        Meeting.status == "in_work")
+    # "в работе": собрания со статусом in_work, а также сданные в ГЖИ без результата
+    in_work = (db.query(Meeting).filter(Meeting.archived == False)
+               .filter(or_(Meeting.status == "in_work",
+                           and_(Meeting.gzhi_date != None, Meeting.result == None)))
                .order_by(Meeting.meeting_date.asc()).limit(8).all())
 
     def msum(m):
         return {"id": m.id, "date": m.meeting_date.isoformat() if m.meeting_date else None,
                 "gzhi_date": m.gzhi_date.isoformat() if m.gzhi_date else None,
-                "house": m.house.address if m.house else "", "title": m.title,
+                "house": short_address(m.house.address) if m.house else "", "title": m.title,
                 "status": m.status, "cost": m.cost_kopecks / 100}
 
     return {"month": first.isoformat()[:7], "events": events,
@@ -219,7 +223,8 @@ def employees_earnings(db: Session = Depends(get_db)):
 
 @router.get("")
 def dashboard(period: str = "all", date_from: str = "", date_to: str = "",
-              db: Session = Depends(get_db)):
+              limit: int = 10, db: Session = Depends(get_db)):
+    limit = max(5, min(int(limit or 10), 100))
     pf, pt = period_bounds(period, date_from, date_to)
 
     mq = db.query(Meeting).filter(Meeting.archived == False)
@@ -309,10 +314,11 @@ def dashboard(period: str = "all", date_from: str = "", date_to: str = "",
         c["count"] += 1
         c["accrued"] += m.cost_kopecks / 100
 
-    logs = db.query(ActivityLog).order_by(ActivityLog.created_at.desc()).limit(12).all()
+    logs = db.query(ActivityLog).order_by(ActivityLog.created_at.desc()).limit(limit).all()
 
     return {
         "period": period,
+        "recent_limit": limit,
         "stats": {
             "meetings_total": len(meetings),
             "meetings_success": len(success),

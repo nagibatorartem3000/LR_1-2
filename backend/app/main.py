@@ -37,6 +37,8 @@ MIGRATIONS = [
     "ALTER TABLE meeting_types ADD COLUMN default_price_kopecks INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE task_rewards ADD COLUMN paid BOOLEAN NOT NULL DEFAULT 0",
     "ALTER TABLE houses ADD COLUMN management_type VARCHAR(64)",
+    "ALTER TABLE meetings ADD COLUMN gzhi_status VARCHAR(32)",
+    "ALTER TABLE meetings ADD COLUMN gzhi_status_date DATE",
 ]
 
 
