@@ -12,8 +12,6 @@ export default function Settings() {
   const [editType, setEditType] = useState<any>(null);
   const [backups, setBackups] = useState<any[]>([]);
   const [restoreName, setRestoreName] = useState<string | null>(null);
-  const [ok, setOkState] = useState('');
-  // ok объявлен ниже как useState('') — переиспользуем его
 
   const load = useCallback(() => {
     api.get('/settings').then(setS).catch((e) => setErr(e.message));
