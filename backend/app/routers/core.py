@@ -110,7 +110,7 @@ def admin_reset(payload: dict = Body(default={}), db: Session = Depends(get_db))
     from ..models import Base
     from ..services.backup import create_backup
     try:
-        backup_name = create_backup(db, label="before-reset")
+        backup_name = create_backup(label="before-reset")
     except Exception:
         backup_name = None
     deleted = {}
