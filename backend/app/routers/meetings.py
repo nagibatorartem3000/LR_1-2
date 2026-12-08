@@ -41,6 +41,19 @@ def time_str(minutes):
     return "%02d:%02d" % (minutes // 60, minutes % 60)
 
 
+def fail_meeting_tasks(db: Session, m: Meeting):
+    """Неуспешное собрание: открытые задачи закрываются как неуспешные."""
+    from ..models import Task as TaskModel
+    open_tasks = (db.query(TaskModel)
+                  .filter(TaskModel.meeting_id == m.id,
+                          TaskModel.status.notin_(["canceled", "completed"]))
+                  .all())
+    for t in open_tasks:
+        t.status = "canceled"
+        t.status_changed_by = "Система"
+    return len(open_tasks)
+
+
 def effective_status(m: Meeting):
     """Прошедшее по дате собрание без результата автоматически "в работе"."""
     st = m.status
@@ -361,6 +374,7 @@ def update_meeting(meeting_id: int, payload: dict = Body(...), db: Session = Dep
                 m.result = "failure"
                 if m.status not in ("done", "completed"):
                     m.status = "done"
+                fail_meeting_tasks(db, m)
             if gs and m.house:
                 m.house.status = "active" if gs == "submitted" else "done"
     if "gzhi_status_date" in payload:
@@ -394,6 +408,9 @@ def set_result(meeting_id: int, payload: dict = Body(...), db: Session = Depends
     m.result_note = payload.get("result_note") or None
     if m.status not in ("done", "completed"):
         m.status = "completed"
+    canceled = fail_meeting_tasks(db, m) if result == "failure" else 0
+    if m.house and m.house.status not in ("archived",):
+        m.house.status = "done"
     log_activity(db, "meeting", m.id, "result",
                  "Собрание №" + str(m.id) + ": зафиксирован результат '" + VALID_RESULT[result]
                  + "'" + ((" Пояснение: " + m.result_note) if m.result_note else ""),

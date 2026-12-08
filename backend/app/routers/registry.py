@@ -256,6 +256,20 @@ async def registry_import_preview(file: UploadFile = File(...),
     if house_id and fixed in ("1", "true", "yes"):
         # привязывать все строки к этому дому только по явной галочке
         fixed_house = db.query(House).get(int(house_id))
+    fixed_overridden = False
+    if fixed_house is not None and cols.get("address") is not None:
+        # если в файле больше одного адреса — ищем дома автоматически
+        seen_addr = set()
+        for r in raw_rows[header_idx + 1:]:
+            if cols["address"] < len(r) and r[cols["address"]] is not None:
+                v = str(r[cols["address"]]).strip()
+                if v:
+                    seen_addr.add(v)
+            if len(seen_addr) > 1:
+                break
+        if len(seen_addr) > 1:
+            fixed_house = None
+            fixed_overridden = True
     is_multi = multi in ("1", "true", "yes")
     if is_multi:
         def _gci(row, ci):
@@ -344,7 +358,9 @@ async def registry_import_preview(file: UploadFile = File(...),
     return {"headers": headers, "header_row": header_idx, "columns": cols, "total": len(rows),
             "matched": matched, "unmatched": unmatched, "rows": rows,
             "blocks": blocks, "multi": is_multi,
-            "needs_mapping": False, "sample": sample_out, "max_col": max(len(r) for r in raw_rows[:50])}
+            "needs_mapping": False, "sample": sample_out,
+            "max_col": max(len(r) for r in raw_rows[:50]),
+            "fixed_overridden": fixed_overridden}
 
 
 @router.post("/registry/import/apply")

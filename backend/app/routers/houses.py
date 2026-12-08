@@ -31,7 +31,7 @@ HOUSE_FIELDS = ["external_id", "address", "area", "apartments", "floors",
                 "management_type", "phone", "comment", "status"]
 
 VALID_STATUS = {"potential": "Потенциальный", "active": "В работе",
-                "done": "Проведено собрание", "archived": "Архивный"}
+                "done": "Завершено", "archived": "Архивный"}
 
 MANAGEMENT_TYPES = ["УК", "ТСЖ", "ЖСК", "Непосредственное управление"]
 
@@ -134,8 +134,9 @@ def house_detail(house_id: int, db: Session = Depends(get_db)):
     logs = (db.query(ActivityLog).filter(ActivityLog.entity_type == "house",
                                          ActivityLog.entity_id == h.id)
             .order_by(ActivityLog.created_at.desc()).limit(50).all())
-    accrued = sum(m.cost_kopecks for m in meetings)
-    received = sum(p.amount_kopecks for m in meetings for p in m.payments)
+    fin_meetings = [m for m in meetings if m.result != "failure"]
+    accrued = sum(m.cost_kopecks for m in fin_meetings)
+    received = sum(p.amount_kopecks for m in fin_meetings for p in m.payments)
     return {
         "house": house_dict(h),
         "meetings": [{"id": m.id, "title": m.title, "date": m.meeting_date.isoformat(),

@@ -173,6 +173,8 @@ def companies_debts(db: Session = Depends(get_db)):
     companies = {}
     meetings = db.query(Meeting).filter(Meeting.archived == False).all()
     for m in meetings:
+        if m.result == "failure":
+            continue  # неуспешные собрания в финансах не учитываются
         c = m.company or (m.house.company if m.house else None)
         key = c.id if c else 0
         row = companies.setdefault(key, {
@@ -244,18 +246,20 @@ def dashboard(period: str = "all", date_from: str = "", date_to: str = "",
     failure = [m for m in completed if m.result == "failure"]
     conversion = round(len(success) / len(completed) * 100, 1) if completed else 0
 
-    accrued = sum(m.cost_kopecks for m in meetings)
-    received = sum(p.amount_kopecks for m in meetings for p in m.payments)
+    # финансы: неуспешные собрания не учитываются
+    fin = [m for m in meetings if m.result != "failure"]
+    accrued = sum(m.cost_kopecks for m in fin)
+    received = sum(p.amount_kopecks for m in fin for p in m.payments)
     debt = accrued - received
 
     settings = get_settings(db)
     tax = settings.tax_rate or 0
 
     today = date.today()
-    month_meetings = [m for m in meetings if m.meeting_date and m.meeting_date.year == today.year
+    month_meetings = [m for m in fin if m.meeting_date and m.meeting_date.year == today.year
                       and m.meeting_date.month == today.month]
     month_received = sum(p.amount_kopecks for m in month_meetings for p in m.payments)
-    year_meetings = [m for m in meetings if m.meeting_date and m.meeting_date.year == today.year]
+    year_meetings = [m for m in fin if m.meeting_date and m.meeting_date.year == today.year]
     year_received = sum(p.amount_kopecks for m in year_meetings for p in m.payments)
 
     rq = db.query(TaskReward)
@@ -272,7 +276,7 @@ def dashboard(period: str = "all", date_from: str = "", date_to: str = "",
     tasks_open = db.query(Task).filter(Task.status.in_(["not_started", "in_work", "waiting"])).count()
 
     months = {}
-    for m in meetings:
+    for m in fin:
         if not m.meeting_date:
             continue
         k = m.meeting_date.strftime("%Y-%m")
@@ -282,7 +286,7 @@ def dashboard(period: str = "all", date_from: str = "", date_to: str = "",
             d["success"] += 1
     for k in sorted(months):
         months[k]["received"] = 0
-    for m in meetings:
+    for m in fin:
         if m.meeting_date:
             k = m.meeting_date.strftime("%Y-%m")
             if k in months:
@@ -313,7 +317,7 @@ def dashboard(period: str = "all", date_from: str = "", date_to: str = "",
     employee_stats = sorted(employees.values(), key=lambda x: -x["meetings"])
 
     companies = {}
-    for m in meetings:
+    for m in fin:
         name = (m.company.name if m.company else (m.house.company.name if m.house and m.house.company else "Без УК"))
         c = companies.setdefault(name, {"name": name, "count": 0, "accrued": 0})
         c["count"] += 1
