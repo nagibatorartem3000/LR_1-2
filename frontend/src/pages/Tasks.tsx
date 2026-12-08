@@ -82,9 +82,10 @@ export function TaskForm(props: { initial?: any; onSaved: () => void }) {
 function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n: number) => void }) {
   const [meetings, setMeetings] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
+  const [wts, setWts] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [sel, setSel] = useState<Set<number>>(new Set());
-  const [assign, setAssign] = useState<Record<number, { employee_id: string; title: string }[]>>({});
+  const [assign, setAssign] = useState<Record<number, { employee_id: string; wt: string; title: string; pct: string }[]>>({});
   const [f, setF] = useState({ title: '', description: '', due_date: '', priority: 'normal', reward: '', comment: '' });
   const [err, setErr] = useState('');
   const [okMsg, setOkMsg] = useState('');
@@ -96,6 +97,7 @@ function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n:
     setF({ title: '', description: '', due_date: '', priority: 'normal', reward: '', comment: '' });
     api.get('/meetings?per_page=500').then((d: any) => setMeetings(d.items)).catch(() => {});
     api.get('/employees?per_page=500').then((d: any) => setEmployees(d.items)).catch(() => {});
+    api.get('/works/types').then((d: any) => setWts(d.items)).catch(() => {});
   }, [props.open]);
 
   const filtered = meetings.filter((m: any) =>
@@ -110,16 +112,22 @@ function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n:
     const cur = (assign[mid] || []).map((e, i) => i === idx ? { ...e, ...patch } : e);
     setAssign({ ...assign, [mid]: cur });
   }
+  function pickWt(mid: number, idx: number, v: string) {
+    if (v === 'custom') { updEntry(mid, idx, { wt: 'custom', title: '', pct: '' }); return; }
+    const w = wts.find((x: any) => String(x.id) === v);
+    if (w) updEntry(mid, idx, { wt: v, title: w.name, pct: String(w.percent) });
+    else updEntry(mid, idx, { wt: '', title: '', pct: '' });
+  }
   function addEntry(mid: number) {
-    setAssign({ ...assign, [mid]: [...(assign[mid] || []), { employee_id: '', title: '' }] });
+    setAssign({ ...assign, [mid]: [...(assign[mid] || []), { employee_id: '', wt: '', title: '', pct: '' }] });
   }
   function delEntry(mid: number, idx: number) {
     setAssign({ ...assign, [mid]: (assign[mid] || []).filter((_, i) => i !== idx) });
   }
   function allEmployeesToAll() {
-    const next: Record<number, { employee_id: string; title: string }[]> = {};
+    const next: Record<number, { employee_id: string; wt: string; title: string; pct: string }[]> = {};
     for (const id of Array.from(sel)) {
-      next[id] = employees.map((e: any) => ({ employee_id: String(e.id), title: '' }));
+      next[id] = employees.map((e: any) => ({ employee_id: String(e.id), wt: '', title: '', pct: '' }));
     }
     setAssign(next);
   }
@@ -135,11 +143,16 @@ function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n:
     if (!sel.size) { setErr('Выберите хотя бы одно собрание'); return; }
     setBusy(true);
     try {
+      const wtName = (v: string) => { const w = wts.find((x: any) => String(x.id) === v); return w ? w.name : ''; };
       const assignments = Array.from(sel).map((id) => ({
         meeting_id: id,
         employees: (assign[id] || [])
-          .filter((e) => e.employee_id)
-          .map((e) => ({ employee_id: e.employee_id, title: e.title || f.title })),
+          .filter((e) => e.employee_id && ((e.wt && e.wt !== 'custom') || e.title))
+          .map((e) => ({
+            employee_id: e.employee_id,
+            title: e.wt && e.wt !== 'custom' ? wtName(e.wt) : e.title,
+            percent: e.pct !== '' ? Number(e.pct) : undefined,
+          })),
       }));
       const res: any = await api.post('/tasks/bulk', { ...f, assignments });
       setOkMsg('Создано задач: ' + res.created);
@@ -164,7 +177,7 @@ function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n:
               <option value="high">Высокий</option><option value="urgent">Срочный</option>
             </select>
           </Field>
-          <Field label="Вознаграждение за задачу, ₽ (если одну задачу делают несколько человек — делится между ними)">
+          <Field label="Сумма для своей задачи (без вида работы), ₽ — делится между исполнителями">
             <input type="number" className="input" value={f.reward} onChange={(e) => setF({ ...f, reward: e.target.value })} />
           </Field>
         </div>
@@ -196,13 +209,28 @@ function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n:
                 <div className="mt-2 ml-7 space-y-1.5">
                   {(assign[m.id] || []).map((en, idx) => (
                     <div key={idx} className="flex items-center gap-2">
-                      <select className="input !w-52 !py-1 !text-xs" value={en.employee_id}
+                      <select className="input !w-56 !py-1 !text-xs" value={en.wt}
+                        onChange={(e) => pickWt(m.id, idx, e.target.value)}>
+                        <option value="">— вид работы —</option>
+                        {wts.map((w: any) => <option key={w.id} value={w.id}>{w.name} · {w.percent}%</option>)}
+                        <option value="custom">✍ Своя задача</option>
+                      </select>
+                      {en.wt === 'custom' && (
+                        <input className="input !py-1 !text-xs flex-1" placeholder="Название задачи"
+                          value={en.title} onChange={(e) => updEntry(m.id, idx, { title: e.target.value })} />
+                      )}
+                      {en.wt && en.wt !== 'custom' && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <input type="number" className="input !w-16 !py-1 !text-xs" title="Процент (можно изменить)"
+                            value={en.pct} onChange={(e) => updEntry(m.id, idx, { pct: e.target.value })} />
+                          <span className="text-xs text-slate-400">%</span>
+                        </div>
+                      )}
+                      <select className="input !w-44 !py-1 !text-xs" value={en.employee_id}
                         onChange={(e) => updEntry(m.id, idx, { employee_id: e.target.value })}>
                         <option value="">— сотрудник —</option>
                         {employees.map((emp: any) => <option key={emp.id} value={emp.id}>{emp.full_name}</option>)}
                       </select>
-                      <input className="input !py-1 !text-xs flex-1" placeholder={'Задача (по умолчанию: ' + f.title + ')'}
-                        value={en.title} onChange={(e) => updEntry(m.id, idx, { title: e.target.value })} />
                       <button type="button" className="text-rose-500 text-xs hover:underline"
                         onClick={() => delEntry(m.id, idx)}>удалить</button>
                     </div>
@@ -216,8 +244,9 @@ function BulkTaskModal(props: { open: boolean; onClose: () => void; onSaved: (n:
           {filtered.length === 0 && <div className="p-3 text-sm text-slate-400">Собрания не найдены</div>}
         </div>
         <p className="mt-2 text-xs text-slate-400">
-          У каждого собрания свой набор сотрудников, и каждому можно вписать свою задачу.
-          Если одну и ту же задачу делают несколько человек, вознаграждение делится между ними.
+          Выбирайте вид работы — процент вознаграждения подставится сам (процент от стоимости собрания),
+          и его можно поправить вручную. Одну работу можно дать нескольким сотрудникам — сумма разделится.
+          У каждого собрания свой набор сотрудников и задач.
         </p>
 
         <div className="mt-6 flex justify-end gap-2">
