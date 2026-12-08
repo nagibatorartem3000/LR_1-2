@@ -204,8 +204,10 @@ def bulk_complete_tasks(payload: dict = Body(...), db: Session = Depends(get_db)
     done = 0
     for tid in ids:
         t = db.query(Task).get(tid)
-        if not t or t.status == "completed":
+        if not t or t.status in ("completed", "canceled"):
             continue
+        if t.meeting is not None and t.meeting.result == "failure":
+            continue  # задачи неуспешных собраний не выполняются
         t.status = "completed"
         t.completed_at = datetime.utcnow()
         t.status_changed_by = payload.get("_user") or "Администратор"
@@ -260,13 +262,15 @@ def update_task(task_id: int, payload: dict = Body(...), db: Session = Depends(g
         if kop != t.reward_kopecks:
             changes.append("вознаграждение: " + str(t.reward_kopecks / 100) + " -> " + str(kop / 100) + " руб.")
             t.reward_kopecks = kop
+    if payload.get("status") == "completed" and t.meeting is not None and t.meeting.result == "failure":
+        raise HTTPException(409, "Собрание отмечено неуспешным: задачи по нему закрыты, выполнение недоступно.")
     if "status" in payload and payload["status"] and payload["status"] != t.status:
         old = t.status
         t.status = payload["status"]
         t.status_changed_by = payload.get("_user") or "Администратор"
         if t.status == "completed" and old != "completed":
             t.completed_at = datetime.utcnow()
-            if t.assignee_id and not t.rewards:
+            if t.assignee_id and not t.rewards and not (t.meeting is not None and t.meeting.result == "failure"):
                 db.add(TaskReward(task_id=t.id, employee_id=t.assignee_id,
                                   amount_kopecks=t.reward_kopecks))
             log_activity(db, "task", t.id, "status",

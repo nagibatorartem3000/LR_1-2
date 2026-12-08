@@ -69,8 +69,9 @@ def _period_meetings(db, date_from, date_to):
 
 
 def _summary_sheet(db, meetings, title):
-    accrued = sum(m.cost_kopecks for m in meetings)
-    received = sum(p.amount_kopecks for m in meetings for p in m.payments)
+    fin = [m for m in meetings if m.result != "failure"]  # неуспешные в деньгах не участвуют
+    accrued = sum(m.cost_kopecks for m in fin)
+    received = sum(p.amount_kopecks for m in fin for p in m.payments)
     rows = [[title], [],
             ["Всего собраний", len(meetings)],
             ["Начислено, ₽", accrued / 100],
@@ -80,7 +81,7 @@ def _summary_sheet(db, meetings, title):
             ["Неуспешных", sum(1 for m in meetings if m.result == "failure")], []]
     rows.append(["По заказчикам", "Собраний", "Начислено, ₽", "Получено, ₽", "Долг, ₽"])
     comp = {}
-    for m in meetings:
+    for m in fin:
         c = m.company or (m.house.company if m.house else None)
         key = c.name if c else "Без заказчика"
         d = comp.setdefault(key, [0, 0, 0])
@@ -92,7 +93,8 @@ def _summary_sheet(db, meetings, title):
     rows.append([])
     rows.append(["По сотрудникам", "Вознаграждение выплачено, ₽", "Ожидает выплаты, ₽"])
     emp = {}
-    for r in db.query(TaskReward).join(Task).filter(Task.meeting_id.in_([m.id for m in meetings] or [0])).all():
+    good_ids = [m.id for m in fin] or [0]
+    for r in db.query(TaskReward).join(Task).filter(Task.meeting_id.in_(good_ids)).all():
         d = emp.setdefault(r.employee.full_name if r.employee else "?", [0, 0])
         if r.paid:
             d[0] += r.amount_kopecks

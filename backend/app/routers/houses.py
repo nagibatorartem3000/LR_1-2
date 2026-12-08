@@ -174,7 +174,7 @@ def house_detail(house_id: int, db: Session = Depends(get_db)):
     logs = (db.query(ActivityLog).filter(ActivityLog.entity_type == "house",
                                          ActivityLog.entity_id == h.id)
             .order_by(ActivityLog.created_at.desc()).limit(50).all())
-    fin_meetings = [m for m in meetings if m.result != "failure"]
+    fin_meetings = [m for m in meetings if m.result == "success"]
     accrued = sum(m.cost_kopecks for m in fin_meetings)
     received = sum(p.amount_kopecks for m in fin_meetings for p in m.payments)
     h_dyn = dict(house_dict(h))
