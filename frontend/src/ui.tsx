@@ -43,7 +43,8 @@ export function Modal(props: { open: boolean; title: string; onClose: () => void
 }
 
 const STATUS_LABELS: any = {
-  house: { potential: 'Потенциальный', active: 'В работе', done: 'Завершено', archived: 'Архивный' },
+  house: { potential: 'Потенциальный', active: 'В работе', done: 'Успешно',
+           failed: 'Неуспешно', archived: 'Архивный' },
   meeting: { scheduled: 'Запланировано', preparation: 'Подготовка', in_work: 'В работе',
              done: 'Проведено', completed: 'Завершено', canceled: 'Отменено' },
   task: { not_started: 'Не начата', in_work: 'В работе', waiting: 'Ожидает',
@@ -55,7 +56,8 @@ const STATUS_LABELS: any = {
 
 const STATUS_COLORS: any = {
   potential: 'bg-amber-100 text-amber-700', active: 'bg-emerald-100 text-emerald-700',
-  done: 'bg-violet-100 text-violet-700', archived: 'bg-slate-100 text-slate-500',
+  done: 'bg-emerald-100 text-emerald-700', failed: 'bg-rose-100 text-rose-600',
+  archived: 'bg-slate-100 text-slate-500',
   scheduled: 'bg-blue-100 text-blue-700', preparation: 'bg-indigo-100 text-indigo-700',
   in_work: 'bg-blue-100 text-blue-700', done: 'bg-violet-100 text-violet-700',
   completed: 'bg-emerald-100 text-emerald-700', canceled: 'bg-rose-100 text-rose-600',

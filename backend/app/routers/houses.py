@@ -1,4 +1,5 @@
 import re
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
@@ -27,11 +28,41 @@ def short_address(addr):
         keep.append(p)
     return ", ".join(keep) if keep else s
 
+def meeting_effective_status(m):
+    """Статус собрания с учётом прошедшей даты."""
+    st = m.status
+    try:
+        if m.meeting_date and m.meeting_date < date.today() and m.status in ("scheduled", "preparation"):
+            st = "in_work"
+    except Exception:
+        pass
+    return st
+
+
+def house_dynamic_status(db: Session, h: House):
+    """Статус дома по последнему собранию:
+    неуспешное -> Неуспешно, успешное -> Успешно,
+    есть активное/прошедшее без результата -> В работе, иначе сохранённый статус."""
+    if h.status == "archived":
+        return "archived"
+    m = (db.query(Meeting)
+         .filter(Meeting.house_id == h.id, Meeting.status != "canceled")
+         .order_by(Meeting.meeting_date.desc(), Meeting.id.desc())
+         .first())
+    if m is None:
+        return h.status
+    if m.result == "failure":
+        return "failed"
+    if m.result == "success":
+        return "done"
+    return "active"
+
+
 HOUSE_FIELDS = ["external_id", "address", "area", "apartments", "floors",
                 "management_type", "phone", "comment", "status"]
 
 VALID_STATUS = {"potential": "Потенциальный", "active": "В работе",
-                "done": "Завершено", "archived": "Архивный"}
+                "done": "Успешно", "failed": "Неуспешно", "archived": "Архивный"}
 
 MANAGEMENT_TYPES = ["УК", "ТСЖ", "ЖСК", "Непосредственное управление"]
 
@@ -83,6 +114,7 @@ def list_houses(q: str = "", status: str = "", registry: str = "",
     items = []
     for h in rows:
         d = house_dict(h)
+        d["status"] = house_dynamic_status(db, h)
         d["meetings_count"] = db.query(Meeting).filter(Meeting.house_id == h.id).count()
         d["has_registry"] = db.query(ApartmentRegistry) \
             .filter(ApartmentRegistry.house_id == h.id).count() > 0
@@ -137,10 +169,12 @@ def house_detail(house_id: int, db: Session = Depends(get_db)):
     fin_meetings = [m for m in meetings if m.result != "failure"]
     accrued = sum(m.cost_kopecks for m in fin_meetings)
     received = sum(p.amount_kopecks for m in fin_meetings for p in m.payments)
+    h_dyn = dict(house_dict(h))
+    h_dyn["status"] = house_dynamic_status(db, h)
     return {
-        "house": house_dict(h),
+        "house": h_dyn,
         "meetings": [{"id": m.id, "title": m.title, "date": m.meeting_date.isoformat(),
-                      "status": m.status, "result": m.result,
+                      "status": meeting_effective_status(m), "result": m.result,
                       "cost": m.cost_kopecks / 100} for m in meetings],
         "tasks": [{"id": t.id, "title": t.title, "status": t.status,
                    "priority": t.priority, "due_date": t.due_date.isoformat() if t.due_date else None,
