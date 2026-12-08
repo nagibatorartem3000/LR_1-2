@@ -20,15 +20,14 @@ const PERIODS = [
 export default function Analytics() {
   const [data, setData] = useState<any>(null);
   const [period, setPeriod] = useState('all');
-  const [recentLimit, setRecentLimit] = useState(10);
   const [repFrom, setRepFrom] = useState('');
   const [repTo, setRepTo] = useState('');
   const [err, setErr] = useState('');
 
   useEffect(() => {
     setErr('');
-    api.get('/dashboard?period=' + period + '&limit=' + recentLimit).then(setData).catch((e) => setErr(e.message));
-  }, [period, recentLimit]);
+    api.get('/dashboard?period=' + period).then(setData).catch((e) => setErr(e.message));
+  }, [period]);
 
   if (err) return <ErrorBanner message={err} />;
   if (!data) return <div className="text-slate-400 text-sm">Загрузка…</div>;
@@ -74,6 +73,7 @@ export default function Analytics() {
         <StatCard icon="💵" label="Начислено" value={fmtMoney(s.accrued)} tone="blue" />
         <StatCard icon="💰" label="Получено" value={fmtMoney(s.received)} tone="green" />
         <StatCard icon="⭕" label="Задолженность" value={fmtMoney(s.debt)} tone="red" />
+        <StatCard icon="🎯" label="Потенциально (собрания без отметки)" value={fmtMoney(s.potential)} tone="amber" />
         <StatCard icon="📅" label="Заработок за месяц" value={fmtMoney(s.month_earnings)} tone="green" />
         <StatCard icon="🗓" label="Заработок за год" value={fmtMoney(s.year_earnings)} tone="blue" />
         <StatCard icon="🧾" label="Налоговая ставка" value={s.tax_rate + '%'} tone="teal" />
@@ -189,27 +189,7 @@ export default function Analytics() {
           <EmployeeEarnings />
         </Card>
 
-        <Card>
-          <h3 className="font-semibold mb-4">Последние события</h3>
-          {data.recent.length ? (
-            <ul className="space-y-3">
-              {data.recent.slice(0, recentLimit).map((r: any) => (
-                <li key={r.id} className="flex gap-3 text-sm">
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 shrink-0" />
-                  <div>
-                    <div className="text-slate-700">{r.description}</div>
-                    <div className="text-xs text-slate-400">{fmtDateTime(r.created)}</div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : <Empty text="Событий пока нет" />}
-          {data.recent.length >= recentLimit && (
-            <button className="btn-secondary mt-3 w-full" onClick={() => setRecentLimit((l) => l + 10)}>
-              Показать ещё 10
-            </button>
-          )}
-        </Card>
+
       </div>
     </div>
   );
@@ -255,23 +235,18 @@ function EmployeeEarnings() {
     <div>
       <table className="w-full">
         <thead><tr><th className="table-th">Сотрудник</th><th className="table-th">Выплачено</th>
-          <th className="table-th">Ожидает оплаты</th><th className="table-th">Может заработать</th><th className="table-th">Задач в работе</th></tr></thead>
+          <th className="table-th">Ожидает оплаты</th><th className="table-th">Задач в работе</th></tr></thead>
         <tbody>
           {items.map((e: any) => (
             <tr key={e.id}>
               <td className="table-td"><Link className="text-blue-600 hover:underline" to={'/employees/' + e.id}>{e.name}</Link></td>
               <td className="table-td text-emerald-600">{fmtMoney(e.paid)}</td>
               <td className="table-td text-amber-600">{fmtMoney(e.waiting)}</td>
-              <td className="table-td font-medium">{fmtMoney(e.potential)}</td>
               <td className="table-td">{e.tasks_open}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="mt-2 text-xs text-slate-400">
-        «Может заработать» — сумма невыплаченных вознаграждений по всем задачам сотрудника:
-        он получит это, если задачи будут выполнены и заказчики всё оплатят.
-      </p>
     </div>
   );
 }

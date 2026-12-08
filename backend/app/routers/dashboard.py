@@ -173,8 +173,8 @@ def companies_debts(db: Session = Depends(get_db)):
     companies = {}
     meetings = db.query(Meeting).filter(Meeting.archived == False).all()
     for m in meetings:
-        if m.result == "failure":
-            continue  # неуспешные собрания в финансах не учитываются
+        if m.result != "success":
+            continue  # в финансах только успешные собрания
         c = m.company or (m.house.company if m.house else None)
         key = c.id if c else 0
         row = companies.setdefault(key, {
@@ -246,8 +246,10 @@ def dashboard(period: str = "all", date_from: str = "", date_to: str = "",
     failure = [m for m in completed if m.result == "failure"]
     conversion = round(len(success) / len(completed) * 100, 1) if completed else 0
 
-    # финансы: неуспешные собрания не учитываются
-    fin = [m for m in meetings if m.result != "failure"]
+    # финансы: считаем только успешные собрания
+    fin = [m for m in meetings if m.result == "success"]
+    # потенциально: собрания без отметки (ни успешно, ни неуспешно)
+    potential = sum(m.cost_kopecks for m in meetings if m.result is None)
     accrued = sum(m.cost_kopecks for m in fin)
     received = sum(p.amount_kopecks for m in fin for p in m.payments)
     debt = accrued - received
@@ -343,6 +345,7 @@ def dashboard(period: str = "all", date_from: str = "", date_to: str = "",
             "month_earnings": month_received / 100,
             "year_earnings": year_received / 100,
             "rewards": rewards / 100,
+            "potential": potential / 100,
             "net": (received - rewards) / 100,
             "tax_rate": tax,
         },
