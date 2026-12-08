@@ -413,7 +413,8 @@ def set_result(meeting_id: int, payload: dict = Body(...), db: Session = Depends
         m.house.status = "done"
     log_activity(db, "meeting", m.id, "result",
                  "Собрание №" + str(m.id) + ": зафиксирован результат '" + VALID_RESULT[result]
-                 + "'" + ((" Пояснение: " + m.result_note) if m.result_note else ""),
+                 + "'" + ((" Пояснение: " + m.result_note) if m.result_note else "")
+                 + (". Закрыто задач: " + str(canceled) if canceled else ""),
                  payload.get("_user"))
     db.commit()
     return meeting_dict(m)
