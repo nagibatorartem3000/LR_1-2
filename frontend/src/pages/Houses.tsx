@@ -44,7 +44,7 @@ export function HouseForm(props: { initial?: any; onSaved: () => void }) {
           <select className="input" value={f.status} onChange={set('status')}>
             <option value="potential">Потенциальный</option>
             <option value="active">В работе</option>
-            <option value="done">Проведено собрание</option>
+            <option value="done">Завершено</option>
             <option value="archived">Архивный</option>
           </select>
         </Field>

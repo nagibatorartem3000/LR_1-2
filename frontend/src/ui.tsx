@@ -43,7 +43,7 @@ export function Modal(props: { open: boolean; title: string; onClose: () => void
 }
 
 const STATUS_LABELS: any = {
-  house: { potential: 'Потенциальный', active: 'В работе', done: 'Проведено собрание', archived: 'Архивный' },
+  house: { potential: 'Потенциальный', active: 'В работе', done: 'Завершено', archived: 'Архивный' },
   meeting: { scheduled: 'Запланировано', preparation: 'Подготовка', in_work: 'В работе',
              done: 'Проведено', completed: 'Завершено', canceled: 'Отменено' },
   task: { not_started: 'Не начата', in_work: 'В работе', waiting: 'Ожидает',

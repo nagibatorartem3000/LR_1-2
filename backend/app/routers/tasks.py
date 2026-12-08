@@ -92,7 +92,8 @@ def bulk_create_tasks(payload: dict = Body(...), db: Session = Depends(get_db)):
     вознаграждение делится между ними поровну. Если сотрудники не выбраны,
     создаётся одна задача без исполнителя.
     """
-    from ..models import Meeting
+    from ..models import Meeting, WorkType
+    wt_by_name = {w.name: w for w in db.query(WorkType).all()}
     title = str(require(payload, "title", "Название задачи"))
     assignments = payload.get("assignments") or []
     if not assignments:
@@ -115,11 +116,17 @@ def bulk_create_tasks(payload: dict = Body(...), db: Session = Depends(get_db)):
             except (TypeError, ValueError):
                 eid = 0
             if eid:
-                entries.append((eid, (e.get("title") or "").strip() or title))
+                pct = None
+                try:
+                    if e.get("percent") not in (None, ""):
+                        pct = float(e.get("percent"))
+                except (TypeError, ValueError):
+                    pct = None
+                entries.append((eid, (e.get("title") or "").strip() or title, pct))
         if not entries:
             for e in (a.get("employee_ids") or []):
                 try:
-                    entries.append((int(e), title))
+                    entries.append((int(e), title, None))
                 except (TypeError, ValueError):
                     pass
         if not entries:
@@ -132,14 +139,40 @@ def bulk_create_tasks(payload: dict = Body(...), db: Session = Depends(get_db)):
                         created_by=payload.get("_user") or "Администратор"))
             created += 1
             continue
-        # одну и ту же задачу делают несколько человек -> вознаграждение делится между ними
+        # одну и ту же задачу делают несколько человек -> вознаграждение делится между ними.
+        # Если название совпадает с видом работы, вознаграждение = процент вида работы
+        # от стоимости собрания; проценты можно задать вручную для каждого сотрудника.
         from collections import Counter
-        counts = Counter(t for _, t in entries)
+        counts = Counter(t for _, t, _ in entries)
         for task_title, cnt in counts.items():
-            holders = [eid for eid, tt in entries if tt == task_title]
-            per = reward_kop // cnt
-            for idx, eid in enumerate(holders):
-                amount = per if idx < cnt - 1 else reward_kop - per * (cnt - 1)
+            holders = [(eid, pct) for eid, tt, pct in entries if tt == task_title]
+            wt = wt_by_name.get(task_title)
+            amounts = []
+            if wt is not None:
+                base_amount = int(round(m.cost_kopecks * (wt.percent or 0) / 100))
+                rest = []
+                for eid, pct in holders:
+                    if pct is not None:
+                        amounts.append((eid, int(round(m.cost_kopecks * pct / 100))))
+                    else:
+                        rest.append(eid)
+                if rest:
+                    used = sum(a for _, a in amounts)
+                    per = (base_amount - used) // len(rest)
+                    for idx, eid in enumerate(rest):
+                        amounts.append((eid, max(0, per) if idx < len(rest) - 1
+                                        else max(0, base_amount - used - max(0, per) * (len(rest) - 1))))
+            else:
+                explicit = [(eid, int(round(m.cost_kopecks * pct / 100))) for eid, pct in holders if pct is not None]
+                amounts.extend(explicit)
+                rest = [eid for eid, pct in holders if pct is None]
+                used = sum(a for _, a in explicit)
+                pool = max(0, reward_kop - used)
+                if rest:
+                    per = pool // len(rest)
+                    for idx, eid in enumerate(rest):
+                        amounts.append((eid, per if idx < len(rest) - 1 else pool - per * (len(rest) - 1)))
+            for eid, amount in amounts:
                 db.add(Task(title=task_title, description=payload.get("description") or None,
                             house_id=m.house_id, meeting_id=m.id, assignee_id=eid,
                             due_date=due, status=payload.get("status") or "not_started",
