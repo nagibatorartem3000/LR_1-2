@@ -180,10 +180,14 @@ export default function Dashboard() {
 
         {/* Список событий месяца */}
         <Card>
-          <h3 className="font-semibold mb-3 text-sm">События месяца</h3>
+          <h3 className="font-semibold mb-3 text-sm">События на неделю вперёд</h3>
           {(() => {
             const all: { date: string; label: string; kind: string; ref: any }[] = [];
+            const nowIso = iso(today);
+            const weekLater = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000);
+            const weekIso = iso(weekLater);
             for (const day of Object.keys(ev)) {
+              if (day < nowIso || day > weekIso) continue; // только будущие на неделю вперёд
               for (const k of ['meeting', 'gzhi', 'call', 'custom']) {
                 for (const e of ev[day][k] || []) {
                   all.push({ date: day, label: e.label, kind: k, ref: e.ref });
@@ -191,7 +195,7 @@ export default function Dashboard() {
               }
             }
             all.sort((a, b) => a.date.localeCompare(b.date));
-            if (!all.length) return <Empty text="В этом месяце событий нет" />;
+            if (!all.length) return <Empty text="Событий на ближайшую неделю нет" />;
             return (
               <ul className="space-y-1.5 max-h-[420px] overflow-y-auto">
                 {all.map((e, i) => (
