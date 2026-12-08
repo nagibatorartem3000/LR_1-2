@@ -98,7 +98,8 @@ def list_houses(q: str = "", status: str = "", registry: str = "",
     if q:
         like = "%" + q + "%"
         query = query.filter(or_(House.address.ilike(like), House.phone.ilike(like)))
-    if status:
+    dyn_filter = status in ("done", "failed")
+    if status and not dyn_filter:
         query = query.filter(House.status == status)
     if registry == "yes":
         query = query.filter(db.query(ApartmentRegistry.id)
@@ -106,8 +107,15 @@ def list_houses(q: str = "", status: str = "", registry: str = "",
     elif registry == "no":
         query = query.filter(~db.query(ApartmentRegistry.id)
                              .filter(ApartmentRegistry.house_id == House.id).exists())
-    total = query.count()
-    rows = (query.order_by(House.address).offset((page - 1) * per_page).limit(per_page).all())
+    if dyn_filter:
+        # done/failed - динамические статусы: фильтруем в Python
+        all_h = query.order_by(House.address).all()
+        rows = [h for h in all_h if house_dynamic_status(db, h) == status]
+        total = len(rows)
+        rows = rows[(page - 1) * per_page: page * per_page]
+    else:
+        total = query.count()
+        rows = (query.order_by(House.address).offset((page - 1) * per_page).limit(per_page).all())
     # сколько всего домов с реестром / без реестра (независимо от страницы)
     with_registry = (db.query(House).filter(db.query(ApartmentRegistry.id)
                      .filter(ApartmentRegistry.house_id == House.id).exists()).count())
