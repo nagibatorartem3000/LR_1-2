@@ -304,6 +304,8 @@ async def registry_import_preview(file: UploadFile = File(...),
             return str(r[ci]).strip()
         addr = gv(cols["address"])
         apt = gv(cols["apartment"])
+        # чистим префиксы "кв.", "квартира", "помещение"
+        apt = re.sub(r"(?i)^(кв|квартира|помещение|пом)\.?\s*", "", apt).strip()
 
         if is_multi and addr and not apt:
             # строка-заголовок блока нового дома
@@ -373,7 +375,7 @@ def registry_import_apply(payload: dict = Body(...), db: Session = Depends(get_d
     errors = []
     for i, row in enumerate(rows):
         hid = row.get("house_id")
-        apt = str(row.get("apartment") or "").strip()
+        apt = re.sub(r"(?i)^(кв|квартира|помещение|пом)\.?\s*", "", str(row.get("apartment") or "")).strip()
         if not apt:
             skipped += 1
             errors.append("Строка " + str(i + 1) + ": не заполнена квартира")

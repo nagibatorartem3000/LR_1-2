@@ -32,7 +32,7 @@ export function RegistryImportModal(props: { houseId?: string; open: boolean; on
   const [sample, setSample] = useState<any[]>([]);
   const [stage, setStage] = useState<'file' | 'map' | 'preview'>('file');
   const [multi, setMulti] = useState(false);
-  const [fixedOn, setFixedOn] = useState(!!props.houseId);
+  const [fixedOn, setFixedOn] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -175,7 +175,7 @@ export function RegistryImportModal(props: { houseId?: string; open: boolean; on
                 {props.houseId && (
                   <label className="flex items-center gap-2 mt-2 text-sm">
                     <input type="checkbox" checked={fixedOn} onChange={(e) => setFixedOn(e.target.checked)} />
-                    Все строки файла относятся к этому дому (снимите галочку, если в файле несколько домов — тогда дома найдутся по адресу)
+                    Привязать ВСЕ строки к этому дому. Включайте ТОЛЬКО если в файле реестр одного дома. Иначе дома ищутся по адресам из файла автоматически
                   </label>
                 )}
                 <label className="label mt-3">Строка заголовков (номер строки в Excel, начиная с 1)</label>
@@ -209,6 +209,15 @@ export function RegistryImportModal(props: { houseId?: string; open: boolean; on
             <div className="text-sm">
               Найдено строк: <b>{preview.total}</b> · сопоставлено с домами: <b className="text-emerald-600">{preview.matched}</b> ·
               не сопоставлено: <b className="text-rose-600">{preview.unmatched}</b>.
+              {(() => {
+                const nHouses = new Set(rows.filter((r: any) => r.house_id).map((r: any) => r.house_id)).size;
+                return <div className="mt-1 text-xs text-slate-500">Домов в файле: {nHouses}</div>;
+              })()}
+              {preview.fixed_overridden && (
+                <div className="mt-1 text-xs text-amber-600">
+                  В файле несколько адресов, поэтому привязка к одному дому отключена — дома найдены по адресам из файла.
+                </div>
+              )}
               Проверьте дом у несопоставленных строк (можно выбрать вручную).
             </div>
             {preview.multi && preview.blocks && (
